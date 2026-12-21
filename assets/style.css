@@ -93,3 +93,27 @@
   font-size: 0.75rem;
   opacity: 0.5;
 }
+
+/* Phones: less margin, the header stacked, and the strip in smaller type */
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] {
+    padding-top: 3.75rem;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  .sev-head {
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+  .sev-name span {
+    display: block;
+    margin-left: 0;
+  }
+  .sev-strip {
+    gap: 0.25rem 1.1rem;
+    font-size: 0.8rem;
+  }
+  .sev-foot {
+    text-align: left;
+  }
+}

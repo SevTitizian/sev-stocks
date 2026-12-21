@@ -26,6 +26,9 @@ from stocks import estimates, storage
 TOP_N = 50
 WIKI_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 LAST_GOOD = "last_good.csv"
+HISTORY = "price_history.pkl"
+HISTORY_MINUTES = 15   # how long saved closes count as current
+_refreshed_at = 0.0    # when Refresh was last pressed
 # Yahoo's sector names in the S&P's terms, for watchlist stocks outside the S&P list
 YAHOO_SECTORS = {"Technology": "Information Technology", "Healthcare": "Health Care",
                  "Financial Services": "Financials", "Consumer Cyclical": "Consumer Discretionary",
@@ -127,14 +130,47 @@ def top_by_market_cap() -> tuple[pd.DataFrame, str | None]:
     return ranked, None
 
 
-@st.cache_data(ttl=15 * 60, show_spinner=False)
+def _download(tickers: list[str]) -> pd.DataFrame:
+    closes = yf.download(tickers, period="1y", interval="1d", auto_adjust=True, progress=False)["Close"]
+    if isinstance(closes, pd.Series):                    # one ticker
+        closes = closes.to_frame(tickers[0])
+    # Drop today's empty bar while the market is open, and tickers Yahoo had nothing for
+    return closes.dropna(how="all").dropna(axis=1, how="all")
+
+
+@st.cache_data(ttl=HISTORY_MINUTES * 60, show_spinner=False)
 def price_history(tickers: tuple[str, ...]) -> pd.DataFrame:
-    """One year of daily closes, one column per ticker."""
-    closes = yf.download(
-        list(tickers), period="1y", interval="1d", auto_adjust=True, progress=False
-    )["Close"]
-    # Drop today's empty bar while the market is open
-    return closes.dropna(how="all")
+    """One year of daily closes, one column per ticker.
+
+    The closes are saved in price_history.pkl with when each stock's were
+    downloaded. A stock downloaded in the last 15 minutes (and since the last
+    Refresh) isn't downloaded again, so restarting the app is quicker. If
+    Yahoo doesn't answer, the saved closes stand in, however old."""
+    saved = storage.load_frames(HISTORY)
+    if not (isinstance(saved, dict) and isinstance(saved.get("closes"), pd.DataFrame)):
+        saved = {"closes": pd.DataFrame(), "fetched": {}}
+    closes, fetched = saved["closes"], saved["fetched"]
+    now = time.time()
+    current = max(now - HISTORY_MINUTES * 60, _refreshed_at)
+    wanted = [t for t in tickers if t not in closes or fetched.get(t, 0) < current]
+    if wanted:
+        try:
+            new = _download(wanted)
+        except Exception:
+            new = pd.DataFrame()
+        if not new.empty:
+            closes = closes.drop(columns=new.columns, errors="ignore").join(new, how="outer") \
+                if not closes.empty else new
+            fetched = fetched | dict.fromkeys(new.columns, now)
+            # Forget stocks not asked for in a month, and closes over a year and a bit old
+            fetched = {t: when for t, when in fetched.items() if now - when < 30 * 86400}
+            closes = closes[[t for t in closes if t in fetched]]
+            closes = closes[closes.index >= closes.index.max() - pd.Timedelta(days=400)]
+            try:
+                storage.save_frames(HISTORY, {"closes": closes, "fetched": fetched})
+            except OSError:
+                pass
+    return closes[[t for t in tickers if t in closes]].dropna(how="all")
 
 
 def pct_since(closes: pd.Series, start) -> float | None:
@@ -183,7 +219,9 @@ class Market:
     """The stocks on the page and their prices, in the shape the news tabs use."""
     data: pd.DataFrame          # the top 50 and the watchlist
     hist: pd.DataFrame          # daily closes, one column per ticker
-    scale: float = 1.0          # multiplier for the news estimates, from the track record
+    # Multiplier for the news estimates, from the track record: one number, or
+    # one for each kind of news (track_record.scale_factors)
+    scale: float | dict[str, float] = 1.0
 
     def __post_init__(self):
         self.prices = self.data.set_index("Ticker")["Price"]
@@ -192,7 +230,7 @@ class Market:
         self.names = dict(zip(self.data["Ticker"], self.data["Company"]))
         self.stocks = self.data[["Ticker", "Company", "Sector", "Market Cap"]].to_dict("records")
 
-    def outlook(self, ticker: str, reading, scale: float | None = None):
+    def outlook(self, ticker: str, reading, scale: float | dict[str, float] | None = None):
         return estimates.outlook(reading, ticker, self.hist, self.prices, self.caps,
                                  self.names[ticker], self.scale if scale is None else scale)
 
@@ -202,3 +240,5 @@ def refresh() -> None:
     largest_us_stocks.clear()
     price_history.clear()
     watchlist_quotes.clear()
+    global _refreshed_at
+    _refreshed_at = time.time()                          # the saved closes count as old now

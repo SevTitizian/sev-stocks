@@ -37,6 +37,9 @@ def test_board():
     assert row.loc["BBB", "Sector today"] == pytest.approx((4.0 * 3e12 + 2.0 * 1e12) / 4e12)
     assert row.loc["EEE", "Sector today"] == pytest.approx((4.0 * 3e12 - 1.0 * 1e12 + 2.0 * 1e12) / 5e12)
     assert pd.isna(row.loc["DDD", "Sector today"])                # alone in its sector
+    # What the sector doesn't explain
+    assert row.loc["AAA", "Own move"] == pytest.approx(4.0 - 0.5)
+    assert row.loc["DDD", "Own move"] == pytest.approx(0.5)            # no sector to compare with
 
 
 def test_board_for_part_of_the_page():

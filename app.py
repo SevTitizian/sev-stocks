@@ -86,7 +86,7 @@ def header(view: pd.DataFrame, dark: bool) -> None:
     st.html(f"""
 <div class="sev-head">
   <div class="sev-name">Sev Stocks<span>the 50 biggest S&amp;P 500 companies</span></div>
-  <div class="sev-clock"><i class="{'open' if status == 'Market open' else 'closed'}"></i>
+  <div class="sev-clock"><i class="{'open' if status.startswith('Market open') else 'closed'}"></i>
     {status} · updated {updated}</div>
 </div>
 <div class="sev-strip">{cells}</div>""")
@@ -141,7 +141,7 @@ def dashboard():
     dark = is_dark()
     scale = 1.0
     if storage.load_settings().get("use_track_record"):
-        scale = track_record.scale_factor(track_record.entries()) or 1.0
+        scale = track_record.scale_factors(track_record.entries()) or 1.0
     market = market_data.Market(data, hist, scale)
     header(view, dark)
 
@@ -150,7 +150,7 @@ def dashboard():
     (rankings_tab, map_tab, detail_tab, news_tab, moving_tab, earnings_tab,
      record_tab) = st.tabs(TABS, key="tab", on_change="rerun")
     with rankings_tab:
-        tabs.rankings.show(view, starred=bool(watch), dark=dark)
+        tabs.rankings.show(view, starred=bool(watch), dark=dark, detail_tab=TABS[2])
     with map_tab:
         tabs.sector_map.show(view, showing, dark)
     with detail_tab:
@@ -160,7 +160,7 @@ def dashboard():
             tabs.news_impact.show(view, market, dark)
     with moving_tab:
         if moving_tab.open:
-            tabs.why_its_moving.show(view, market)
+            tabs.why_its_moving.show(view, market, dark)
     with earnings_tab:
         if earnings_tab.open:
             tabs.earnings.show(view, market)

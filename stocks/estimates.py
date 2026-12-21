@@ -152,13 +152,14 @@ def _status(expected: float, moved: float | None, traded: bool, sigma: float) ->
 
 
 def outlook(reading: Reading, ticker: str, hist: pd.DataFrame, prices: pd.Series,
-            caps: pd.Series, company: str = "", scale: float = 1.0) -> Outlook:
+            caps: pd.Series, company: str = "", scale: float | dict[str, float] = 1.0) -> Outlook:
     """Expected moves for a stock's news events, and the move so far.
 
     `hist` holds daily closes (one column per ticker), `prices` the latest
     prices and `caps` market caps, both indexed by ticker. The company's name
     helps spot headlines that report the stock's own move. `scale` multiplies
-    every expected move, to correct them by the track record."""
+    every expected move, to correct them by the track record: one number, or
+    one for each kind of news with "*" for the rest (track_record.scale_factors)."""
     closes = closes_of(hist, ticker)
     sigma = typical_move(closes)
     per_event = []
@@ -166,7 +167,8 @@ def outlook(reading: Reading, ticker: str, hist: pd.DataFrame, prices: pd.Series
         # News that moves the whole market (tariffs, rates) shows up in the
         # market's move too, so taking that out would hide the reaction
         adjust = event.kind != "macro"
-        center = event.direction * SEVERITY_SIGMAS[event.severity] * sigma * scale
+        factor = scale.get(event.kind, scale.get("*", 1.0)) if isinstance(scale, dict) else scale
+        center = event.direction * SEVERITY_SIGMAS[event.severity] * sigma * factor
         starts = [d for a in event.articles
                   if (d := reaction_start(closes.index, a, ticker, company)) is not None]
         day = min(starts) if starts else None

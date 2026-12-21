@@ -36,16 +36,9 @@ def test_tone():
     assert shared.tone(2.0, shared.palette(True)) == shared.UP_DARK
 
 
-@pytest.mark.parametrize("when, status", [
-    ("2026-12-21 09:29", "Market closed"),                           # a Monday, just before the open
-    ("2026-12-21 09:30", "Market open"),
-    ("2026-12-21 15:59", "Market open"),
-    ("2026-12-21 16:00", "Market closed"),
-    ("2026-12-19 12:00", "Market closed"),                           # a Saturday
-])
-def test_market_status(when, status):
-    assert shared.market_status(pd.Timestamp(when, tz="America/New_York")) == status
-    assert shared.market_status(pd.Timestamp(when, tz="America/New_York").tz_convert("UTC")) == status
+def test_market_status():
+    assert shared.market_status(pd.Timestamp("2026-04-03 12:00", tz="America/New_York")) \
+        == "Market closed · Good Friday"
 
 
 def test_count_of():

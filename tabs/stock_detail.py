@@ -14,6 +14,8 @@ def show(view: pd.DataFrame, data: pd.DataFrame, hist: pd.DataFrame, dark: bool)
     """`view` is the stocks on the page, `data` all of them (for the rank), and
     `hist` their daily closes."""
     options = view["Ticker"] + " · " + view["Company"]
+    if st.session_state.get("detail_pick") not in (None, *options):
+        st.session_state["detail_pick"] = options.iloc[0]     # e.g. its sector was filtered out
     choice = st.selectbox("Stock", options, index=0, key="detail_pick")
     ticker = choice.split(" · ")[0]
     period = st.segmented_control("Range", RANGES, default="6M", key="detail_range") or "6M"

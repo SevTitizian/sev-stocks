@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import threading
+import time
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("SEV_STOCKS_DATA_DIR")
@@ -27,14 +29,42 @@ def write_text(target: Path, text: str) -> None:
     """Replace a file's contents in one step, creating its folder if needed.
     Each write has its own temporary file, so two browser tabs saving the
     same file at once can't mix their halves."""
+    write_bytes(target, text.encode())
+
+
+def write_bytes(target: Path, data: bytes) -> None:
+    """write_text, for a file that isn't text."""
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f".{target.name}.{os.getpid()}-{threading.get_ident()}.tmp")
     try:
-        tmp.write_text(text)
+        tmp.write_bytes(data)
         tmp.replace(target)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def save_frames(name: str, frames) -> None:
+    """Save pandas data (a DataFrame, or a dict of them) for the next run."""
+    write_bytes(path(name), pickle.dumps(frames))
+
+
+def load_frames(name: str):
+    """What save_frames saved, or None if there's nothing usable. These files
+    are the app's own, written by save_frames; a damaged one or one from
+    another pandas version is ignored and written again."""
+    try:
+        return pickle.loads(path(name).read_bytes())
+    except Exception:
+        return None
+
+
+def age(name: str) -> float:
+    """Seconds since a file in the data folder was saved (infinite if it wasn't)."""
+    try:
+        return time.time() - path(name).stat().st_mtime
+    except OSError:
+        return float("inf")
 
 
 def load_settings() -> dict:

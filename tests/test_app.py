@@ -2,6 +2,7 @@
 the sidebar's controls, and what happens when the market data doesn't load."""
 
 import json
+import time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -21,7 +22,7 @@ def offline(*args, **kwargs):
 @pytest.fixture
 def no_waiting(monkeypatch):
     """The app waits a few seconds between tries when Yahoo doesn't answer."""
-    monkeypatch.setattr(market_data, "time", NS(sleep=lambda seconds: None))
+    monkeypatch.setattr(market_data, "time", NS(sleep=lambda seconds: None, time=time.time))
 
 
 def header(at) -> str:

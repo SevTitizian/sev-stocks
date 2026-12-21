@@ -1,10 +1,13 @@
 """tabs/rankings.py: the Rankings tab, on the made-up market."""
 
+import io
+from types import SimpleNamespace as NS
+
 import pandas as pd
 import pytest
 
 import fake_market
-from helpers import App
+from helpers import DETAIL, App
 from stocks import storage
 from tabs import rankings, shared
 
@@ -40,3 +43,34 @@ def test_how_the_numbers_read():
         assert text in page
     assert f"color: {shared.UP_TEXT}" in page and f"color: {shared.DOWN_TEXT}" in page
     assert f"color: {shared.UP_DARK}" in rankings.styled(table, dark=True).to_html()
+
+
+def test_clicking_a_stock_opens_it(monkeypatch):
+    clicked = NS(selection=NS(cells=[(1, "Price")]))
+    state = {"rankings_table": clicked, "tab": "Rankings"}
+    monkeypatch.setattr(rankings.st, "session_state", state)
+    rankings.open_detail(["AAA · Alpha", "BBB · Beta"], "Stock detail")
+    assert state["detail_pick"] == "BBB · Beta" and state["tab"] == "Stock detail"
+    state["rankings_table"] = NS(selection=NS(cells=[]))             # a click that clears the selection
+    state["tab"] = "Rankings"
+    rankings.open_detail(["AAA · Alpha", "BBB · Beta"], "Stock detail")
+    assert state["tab"] == "Rankings"
+
+
+def test_the_chosen_stock_opens_in_stock_detail(market):
+    app = App()
+    at = app.run()
+    at.session_state["detail_pick"] = f"CORA · {fake_market.NAMES['CORA']}"
+    app.run(DETAIL)
+    assert at.selectbox(key="detail_pick").value == f"CORA · {fake_market.NAMES['CORA']}"
+
+
+def test_download_as_csv(market):
+    app = App()
+    at = app.run()
+    assert [b.proto.label for b in at.get("download_button")] == ["Download as CSV"]
+    table = pd.read_csv(io.BytesIO(rankings.as_csv(app.table("30-day trend"))))
+    assert list(table.columns[:4]) == ["Rank", "Ticker", "Company", "Sector"]
+    assert "30-day trend" not in table and "Today %" in table
+    assert table["Sector"].iloc[0] in fake_market.SECTOR.values()     # the full names
+    assert len(table) == 50

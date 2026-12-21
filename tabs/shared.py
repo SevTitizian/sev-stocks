@@ -5,6 +5,7 @@ import re
 import pandas as pd
 import streamlit as st
 
+from stocks import market_hours
 from stocks.news import NEW_YORK
 
 # Diverging pair for daily moves: blue = up, red = down, neutral gray at 0.
@@ -18,6 +19,8 @@ LINE = "#2a78d6"
 INK_LIGHT, INK_DARK = "#31333f", "#fafafa"
 QUIET_LIGHT, QUIET_DARK = "#83858c", "#a3a8b8"
 SURFACE_LIGHT, SURFACE_DARK = "#ffffff", "#0e1117"
+# A part of a bar that's neither up nor down (a stock's sector), lighter than the inks
+NEUTRAL_LIGHT, NEUTRAL_DARK = "#c3c5cb", "#5b5e68"
 # Up and down as text: a step darker on white, so small numbers stay readable
 UP_TEXT, DOWN_TEXT = "#1f64b8", "#c4353a"
 
@@ -33,7 +36,8 @@ def palette(dark: bool) -> dict:
     return dict(up=UP_DARK if dark else UP, down=DOWN_DARK if dark else DOWN,
                 ink=INK_DARK if dark else INK_LIGHT, quiet=QUIET_DARK if dark else QUIET_LIGHT,
                 surface=SURFACE_DARK if dark else SURFACE_LIGHT, mid=MID_DARK if dark else MID_LIGHT,
-                up_text=UP_DARK if dark else UP_TEXT, down_text=DOWN_DARK if dark else DOWN_TEXT)
+                up_text=UP_DARK if dark else UP_TEXT, down_text=DOWN_DARK if dark else DOWN_TEXT,
+                neutral=NEUTRAL_DARK if dark else NEUTRAL_LIGHT)
 
 
 def tone(v: float, colors: dict) -> str:
@@ -50,11 +54,8 @@ def how_it_works(text: str) -> None:
 
 
 def market_status(now: pd.Timestamp) -> str:
-    """'Market open' on weekdays from 9:30 to 4 in New York, else 'Market closed'.
-    Holidays aren't known, so they show as open."""
-    now = now.tz_convert(NEW_YORK)
-    minutes = now.hour * 60 + now.minute
-    return "Market open" if now.weekday() < 5 and 570 <= minutes < 960 else "Market closed"
+    """'Market open', or 'Market closed · Good Friday', by the NYSE's hours."""
+    return market_hours.status(now)
 
 
 def fmt_cap(v: float) -> str:

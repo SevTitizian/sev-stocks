@@ -115,9 +115,9 @@ def test_check_gives_up_on_prices_that_never_come():
     assert entry["checked"] and entry["actual"] is None
 
 
-def entry(base, actual, direction=None, severity=3, reported=False, reader="keywords"):
+def entry(base, actual, direction=None, severity=3, reported=False, reader="keywords", kind="contract"):
     direction = direction or (1 if base > 0 else -1)
-    return {"ticker": "AAA", "kind": "contract", "direction": direction, "severity": severity,
+    return {"ticker": "AAA", "kind": kind, "direction": direction, "severity": severity,
             "base": base, "actual": actual, "reported": reported, "reader": reader, "checked": "x"}
 
 
@@ -146,6 +146,24 @@ def test_scale_factor():
     assert tr.scale_factor([entry(2.0, -1.0)] * 30) is None                            # wrong way on average
     assert tr.scale_factor([entry(1.0, 10.0)] * 30) == 3.0                             # capped
     assert tr.scale_factor([entry(10.0, 0.1)] * 30) == 0.25
+
+
+def test_scale_factors_for_each_kind_of_news():
+    log = ([entry(2.0, 1.0)] * 20                                      # contracts: half as far
+           + [entry(2.0, 4.0, kind="legal")] * 10                      # lawsuits: twice as far
+           + [entry(2.0, 4.0, kind="product")] * 2)                    # too few to say much
+    factors = tr.scale_factors(log)
+    overall = tr.scale_factor(log)
+    assert factors["*"] == overall
+    assert factors["contract"] == pytest.approx((20 * 0.5 + 10 * overall) / 30)
+    assert factors["legal"] == pytest.approx((2.0 + overall) / 2)       # 10 checked: half its own, half overall
+    assert abs(factors["product"] - overall) < abs(factors["legal"] - overall)
+    assert tr.scale_factors(log[:19]) is None                           # too few overall
+
+
+def test_a_kind_that_moves_the_wrong_way_is_scaled_down():
+    log = [entry(2.0, 2.0)] * 20 + [entry(2.0, -2.0, kind="scandal")] * 40
+    assert tr.scale_factors(log[:20] + log[20:30])["scandal"] < tr.scale_factor(log[:20])
 
 
 def test_a_damaged_log_is_kept_aside(data_dir):

@@ -17,10 +17,12 @@ It opens at http://localhost:8501 and loads in a few seconds. Stop it with Ctrl+
 
 ## What it shows
 
-- **Summary row**: combined market cap, cap-weighted move today, how many are up or down,
-  and the day's biggest gainer and loser.
+- **Header**: whether the market is open, by the NYSE's hours and holidays (and
+  its 1 PM early closes), and a strip with the combined market cap, the
+  cap-weighted move today, how many are up or down, and the best and worst stock.
 - **Rankings**: price, today's move, market cap, 1-month, year-to-date and 1-year
-  returns, plus a 30-day trend line for each stock. Click a column header to sort.
+  returns, plus a 30-day trend line for each stock. Click a column header to sort,
+  or a stock to open it in Stock detail. **Download as CSV** saves the table.
 - **Sector map**: a treemap sized by market cap and colored by today's move.
 - **Stock detail**: a price chart for one stock over 1M, 3M, 6M, YTD or 1Y.
 - **News impact**: reads each stock's recent headlines, picks out events such as
@@ -28,7 +30,8 @@ It opens at http://localhost:8501 and loads in a few seconds. Stop it with Ctrl+
   usually moves the stock. Click a row to see the headlines behind an estimate.
 - **Why it's moving**: stocks moving more than twice their usual daily amount
   today, with the headlines from the last three days that might explain it, any
-  earnings report, and how the rest of their sector is doing.
+  earnings report, and how the rest of their sector is doing. A chart splits
+  each move into the part its sector explains and the stock's own part.
 - **Earnings**: when each company reports next (before the open or after the
   close), how far the stock moved on its last four report days, and analysts'
   earnings-per-share estimate.
@@ -36,8 +39,9 @@ It opens at http://localhost:8501 and loads in a few seconds. Stop it with Ctrl+
   stocks actually did.
 
 The sidebar has a Refresh button, a one-minute auto-refresh toggle, the
-watchlist, and a sector filter (all sectors until you pick some). Every refresh re-ranks the list, so a company
-that climbs into the top 50 shows up right away.
+watchlist, and a sector filter (all sectors until you pick some). Every
+refresh re-ranks the list, so a company that climbs into the top 50 shows up
+right away. On a phone the sidebar folds away behind the » button at the top.
 
 ### Watchlist
 
@@ -127,14 +131,18 @@ shows:
 - how often the stock moved the way the news pointed (a coin flip gets about half)
 - the average estimate next to the average move that actually happened
 - a chart of each estimate against its actual move
-- the same scores for each severity level, and for keywords against Claude
+- the same scores for each severity level, each kind of news, and for keywords
+  against Claude
 
 Stories whose headlines already report the move ("Lam Research up 7% as...")
 are saved but not counted, since the headline gives the answer away.
 
-Once 20 estimates have been checked, the tab offers to scale every estimate to
+Once 20 estimates have been checked, the tab offers to scale the estimates to
 match the record. If stocks have moved half as far as estimated, estimates are
-halved. The record itself keeps the unscaled estimates.
+halved. Each kind of news (contracts, lawsuits, and so on) also gets its own
+scale, blended with the overall one by how many of that kind were checked: with
+10 they count equally, so a kind with two lucky estimates barely moves. The
+record itself keeps the unscaled estimates.
 
 ## Data
 
@@ -156,6 +164,11 @@ the folder `SEV_STOCKS_DATA_DIR` names):
 - `news_log.json`: the track record.
 - `news_cache.json`: Claude's answers, kept a week.
 - `last_good.csv`: the last market data that loaded, shown if Yahoo doesn't respond.
+- `price_history.pkl`: a year of daily closes. A restart within 15 minutes of
+  downloading them doesn't download them again, and they stand in if Yahoo
+  doesn't respond.
+- `earnings_dates.pkl`: report dates, looked up twice a day. Looking them up
+  takes a few seconds for 50 stocks, so a restart reuses these.
 
 Git ignores the folder.
 
@@ -176,6 +189,7 @@ Git ignores the folder.
     .streamlit/           config.toml: the theme (font, colors, corners), and no Deploy button
     stocks/               getting the data and doing the math; nothing here draws the page
       market_data.py      the top 50, the watchlist and their prices
+      market_hours.py     when the NYSE is open: its hours, holidays and early closes
       news.py             headlines from Yahoo Finance
       keyword_reader.py   reading headlines with keyword rules
       claude_reader.py    reading headlines with Claude

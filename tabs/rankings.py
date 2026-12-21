@@ -30,15 +30,38 @@ def styled(table: pd.DataFrame, dark: bool):
             .map(lambda v: f"color: {tone(v, colors)}", subset=MOVES))
 
 
-def show(view: pd.DataFrame, starred: bool, dark: bool = False) -> None:
-    """`starred` adds a ★ column marking the watchlist stocks."""
+def open_detail(labels: list[str], detail_tab: str) -> None:
+    """After a click on a cell: show that row's stock in the Stock detail tab."""
+    cells = st.session_state["rankings_table"].selection.cells
+    if cells:
+        st.session_state["detail_pick"] = labels[cells[0][0]]
+        st.session_state["tab"] = detail_tab
+        # Unselect it, so coming back and clicking the same stock opens it again
+        st.session_state["rankings_table"] = {"selection": {"rows": [], "columns": [], "cells": []}}
+
+
+def as_csv(table: pd.DataFrame) -> bytes:
+    """The table as a spreadsheet would want it: plain numbers, full sector names."""
+    out = table.drop(columns=["30-day trend", "★"], errors="ignore").rename(columns={
+        "Day %": "Today %", "1M %": "1 month %", "YTD %": "This year %", "1Y %": "1 year %"})
+    return out.round({"Price": 2, "Today %": 2, "1 month %": 2, "This year %": 2,
+                      "1 year %": 2}).to_csv(index=False).encode()
+
+
+def show(view: pd.DataFrame, starred: bool, dark: bool = False,
+         detail_tab: str = "Stock detail") -> None:
+    """`starred` adds a ★ column marking the watchlist stocks. Clicking a
+    stock opens it in `detail_tab`."""
     columns = list(COLUMNS)
     table = view
     if starred:
         table = view.assign(**{"★": view["Watchlist"].map({True: "★", False: ""})})
         columns.insert(1, "★")
+    labels = list(table["Ticker"] + " · " + table["Company"])      # as Stock detail lists them
     st.dataframe(
         styled(table[columns], dark),
+        key="rankings_table", on_select=lambda: open_detail(labels, detail_tab),
+        selection_mode="single-cell",
         hide_index=True,
         width="stretch",
         height=min(38 + 35 * len(view), 1800),
@@ -47,9 +70,10 @@ def show(view: pd.DataFrame, starred: bool, dark: bool = False) -> None:
             # fits beside the sidebar on a 1280-pixel screen. Set by hand
             # because the table sizes columns by the raw numbers, which are
             # narrower than "$1,306.05" or "+186.0%".
-            "Rank": st.column_config.NumberColumn("#", width=36),
-            "★": st.column_config.TextColumn(width=30, help="On your watchlist"),
-            "Ticker": st.column_config.TextColumn(width=62),
+            # Pinned, so they stay in view when the table scrolls sideways on a phone
+            "Rank": st.column_config.NumberColumn("#", width=36, pinned=True),
+            "★": st.column_config.TextColumn(width=30, help="On your watchlist", pinned=True),
+            "Ticker": st.column_config.TextColumn(width=62, pinned=True),
             "Company": st.column_config.TextColumn(width=145),
             "Sector": st.column_config.TextColumn(width=105),
             "Price": st.column_config.NumberColumn(width=82),
@@ -63,3 +87,8 @@ def show(view: pd.DataFrame, starred: bool, dark: bool = False) -> None:
                                                              color="auto"),
         },
     )
+    left, right = st.columns([3, 1], vertical_alignment="center")
+    left.caption("Click a stock to see its chart.")
+    right.download_button("Download as CSV", as_csv(table[columns]), icon=":material/download:",
+                          file_name=f"sev-stocks-{pd.Timestamp.now():%Y-%m-%d}.csv", mime="text/csv",
+                          type="tertiary", width="stretch")

@@ -23,13 +23,16 @@ from pathlib import Path
 
 import pandas as pd
 
-from stocks import estimates, keyword_reader, storage
+from stocks import estimates, keyword_reader, market_hours, storage
 from stocks.news import NEW_YORK, Reading
 
 LOG = "news_log.json"
 HORIZON = 3            # trading days after the news to measure the move over
 SAME_STORY_DAYS = 5    # the same kind of news for a stock this close together is one story
 MIN_TO_SCALE = 20      # checked estimates needed before the app offers to rescale
+# How many checked estimates of one kind of news it takes for that kind's own
+# record to count as much as the overall one (see scale_factors)
+KIND_WEIGHT = 10
 GIVE_UP_DAYS = 30      # stop waiting for prices that never came
 MAJOR = 4              # severity that pops up an alert
 
@@ -150,7 +153,7 @@ def check(hist: pd.DataFrame, caps: pd.Series, now: pd.Timestamp | None = None) 
             if i + HORIZON >= len(closes):
                 continue
             end = closes.index[i + HORIZON]
-            if end.tz_localize(NEW_YORK) + pd.Timedelta(hours=16) > now:
+            if market_hours.close_time(end.date()) > now:
                 continue                           # that day hasn't closed yet
             actual = estimates.move_between(hist, caps, entry["ticker"], start, end, entry["adjusted"])
             entry.update(end=end.strftime("%Y-%m-%d"), actual=actual, checked=_now())
@@ -205,4 +208,29 @@ def scale_factor(log: list[dict]) -> float | None:
     card = scorecard(log)
     if not card or card["checked"] < MIN_TO_SCALE or not card["scale"] or card["scale"] <= 0:
         return None
-    return min(3.0, max(0.25, card["scale"]))
+    return _clamp(card["scale"])
+
+
+def _clamp(factor: float) -> float:
+    return min(3.0, max(0.25, factor))
+
+
+def scale_factors(log: list[dict]) -> dict[str, float] | None:
+    """A scale for each kind of news (contract, legal, ...), and "*" for kinds
+    with no checked estimates yet. None when scale_factor is.
+
+    Each kind's own ratio is blended with the overall scale, weighted by how
+    many estimates of that kind were checked: with 10 checked they count
+    equally, and a kind with two lucky estimates barely moves from the
+    overall scale. A kind that has mostly moved the wrong way is scaled down
+    as far as it goes (0.25)."""
+    overall = scale_factor(log)
+    if overall is None:
+        return None
+    factors = {"*": overall}
+    for kind, group in counted(log).groupby("kind"):
+        estimated = group["base"].abs().mean()
+        own = _clamp(group["toward"].mean() / estimated) if estimated else overall
+        n = len(group)
+        factors[kind] = _clamp((n * own + KIND_WEIGHT * overall) / (n + KIND_WEIGHT))
+    return factors

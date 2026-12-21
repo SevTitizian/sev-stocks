@@ -7,6 +7,7 @@ import anthropic
 
 from helpers import NEWS, App, FakeClaude, claude_response, status_error
 from stocks import claude_reader, track_record
+from tabs import news_impact
 
 
 def fake_claude() -> FakeClaude:
@@ -110,3 +111,11 @@ def test_keywords_take_over_when_claude_turns_the_sign_in_down(market, monkeypat
     assert 1 <= len(claude.calls) <= 4                                  # it stops asking once it knows
     assert any(w.value.startswith("Keyword matching was used for") for w in at.warning)
     assert set(app.table("Expected").dropna(subset=["Expected"])["Ticker"]) == {"ARKA", "BELA", "CORA"}
+
+
+def test_the_note_on_scaled_estimates():
+    assert news_impact.scale_note(1.2) == ("Estimates are scaled by 1.20× to match the track "
+                                           "record (see the Track record tab).")
+    note = news_impact.scale_note({"*": 1.2, "contract": 1.45, "legal": 0.8, "product": 1.2})
+    assert note.startswith("Estimates are scaled by 1.20× to match the track record, and by kind "
+                           "of news: contract 1.45×, legal or regulatory 0.80× (see")

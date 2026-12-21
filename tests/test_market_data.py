@@ -1,11 +1,13 @@
 """stocks/market_data.py: the top 50, the watchlist and their prices, on the
 made-up market."""
 
+import time
 from types import SimpleNamespace as NS
 
 import pandas as pd
 import pytest
 import requests
+import streamlit as st
 import yfinance as yf
 
 import fake_market
@@ -18,7 +20,7 @@ from stocks.news import Event, Reading
 def no_waiting(monkeypatch):
     """The app waits a few seconds between tries when a source doesn't answer.
     The tests don't."""
-    monkeypatch.setattr(market_data, "time", NS(sleep=lambda seconds: None))
+    monkeypatch.setattr(market_data, "time", NS(sleep=lambda seconds: None, time=time.time))
 
 
 def offline(*args, **kwargs):
@@ -138,3 +140,49 @@ def test_refresh_asks_again(market, monkeypatch):
     market_data.refresh()
     market_data.largest_us_stocks()
     assert len(calls) == 2
+
+
+@pytest.fixture
+def downloads(market, monkeypatch):
+    """Which tickers each price download asked for."""
+    asked = []
+    real = yf.download
+    monkeypatch.setattr(yf, "download", lambda tickers, **k: asked.append(sorted(tickers)) or real(tickers, **k))
+    return asked
+
+
+def restart() -> None:
+    """Forget what's cached in memory, as a restart of the app does."""
+    st.cache_data.clear()
+
+
+def test_prices_are_saved_for_the_next_run(downloads, data_dir):
+    first = market_data.price_history(("ARKA", "BELA"))
+    restart()
+    again = market_data.price_history(("ARKA", "BELA", "CORA"))
+    assert downloads == [["ARKA", "BELA"], ["CORA"]]                      # only the new stock
+    pd.testing.assert_frame_equal(again[["ARKA", "BELA"]], first)
+
+
+def test_saved_prices_go_stale(downloads, monkeypatch):
+    market_data.price_history(("ARKA",))
+    restart()
+    later = time.time() + market_data.HISTORY_MINUTES * 60 + 1
+    monkeypatch.setattr(market_data, "time", NS(sleep=lambda s: None, time=lambda: later))
+    market_data.price_history(("ARKA",))
+    assert downloads == [["ARKA"], ["ARKA"]]
+
+
+def test_refresh_downloads_the_prices_again(downloads):
+    market_data.price_history(("ARKA",))
+    time.sleep(0.01)
+    market_data.refresh()
+    market_data.price_history(("ARKA",))
+    assert downloads == [["ARKA"], ["ARKA"]]
+
+
+def test_saved_prices_stand_in_when_yahoo_is_down(market, monkeypatch):
+    saved = market_data.price_history(("ARKA", "BELA"))
+    market_data.refresh()
+    monkeypatch.setattr(yf, "download", offline)
+    pd.testing.assert_frame_equal(market_data.price_history(("ARKA", "BELA")), saved)

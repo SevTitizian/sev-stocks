@@ -2,7 +2,9 @@
 
 Report days are often a stock's biggest moves of the quarter, so knowing one
 is coming, and how much the stock usually moves on it, is an estimate you can
-make before the news is out. Dates come from Yahoo Finance via yfinance.
+make before the news is out. Dates come from Yahoo Finance via yfinance, and
+are saved in earnings_dates.pkl, so a restart doesn't look them all up again
+(that takes a few seconds for 50 stocks).
 
 Nothing here uses Streamlit.
 """
@@ -17,12 +19,16 @@ from datetime import time as clock
 import pandas as pd
 import yfinance as yf
 
+from stocks import storage
 from stocks.news import NEW_YORK
 
 KEEP_HOURS = 12        # report dates rarely change
 RETRY_MINUTES = 10     # after a failed lookup
+SAVED = "earnings_dates.pkl"
 
-_cache: dict[str, tuple[float, bool, pd.DataFrame]] = {}
+# ticker -> (when it was looked up, whether that worked, the dates). None until
+# the saved lookups are read in.
+_cache: dict[str, tuple[float, bool, pd.DataFrame]] | None = None
 _lock = threading.Lock()
 
 
@@ -43,8 +49,12 @@ def _fetch(ticker: str) -> tuple[bool, pd.DataFrame]:
 
 def report_dates(tickers: list[str], workers: int = 8) -> dict[str, pd.DataFrame]:
     """Report dates for each ticker, looked up at most twice a day."""
+    global _cache
     now = time.time()
     with _lock:
+        if _cache is None:
+            saved = storage.load_frames(SAVED)
+            _cache = {t: (when, True, d) for t, (when, d) in saved.items()} if isinstance(saved, dict) else {}
         missing = [t for t in tickers if t not in _cache
                    or now - _cache[t][0] > (KEEP_HOURS * 3600 if _cache[t][1] else RETRY_MINUTES * 60)]
     if missing:
@@ -52,6 +62,11 @@ def report_dates(tickers: list[str], workers: int = 8) -> dict[str, pd.DataFrame
             for ticker, (ok, dates) in zip(missing, pool.map(_fetch, missing)):
                 with _lock:
                     _cache[ticker] = (now, ok, dates)
+        with _lock:
+            try:                                     # only lookups that worked are worth keeping
+                storage.save_frames(SAVED, {t: (when, d) for t, (when, ok, d) in _cache.items() if ok})
+            except OSError:
+                pass
     with _lock:
         return {t: _cache[t][2] for t in tickers}
 

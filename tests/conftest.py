@@ -28,16 +28,17 @@ import pytest  # noqa: E402
 import streamlit as st  # noqa: E402
 
 import fake_market  # noqa: E402
-from stocks import claude_reader, earnings, storage  # noqa: E402
+from stocks import claude_reader, earnings, market_data, storage  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
     """A fresh, empty data folder for each test, and nothing remembered from
-    the last one: no cached quotes, Claude answers or report dates."""
+    the last one: no cached quotes, prices, Claude answers or report dates."""
     monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
     monkeypatch.setattr(claude_reader, "_cache", None)
-    monkeypatch.setattr(earnings, "_cache", {})
+    monkeypatch.setattr(earnings, "_cache", None)
+    monkeypatch.setattr(market_data, "_refreshed_at", 0.0)
     st.cache_data.clear()
     st.cache_resource.clear()
     yield tmp_path

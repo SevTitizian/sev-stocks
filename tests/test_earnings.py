@@ -102,6 +102,31 @@ def test_fetch_puts_dates_in_new_york(monkeypatch):
     assert not ok and d.empty
 
 
+def fake_frame():
+    return dates(("2026-10-28 16:05", 1.2), ("2027-01-27 16:05", None))
+
+
+def test_report_dates_are_saved_for_the_next_run(monkeypatch, data_dir):
+    calls = []
+
+    def fetch(ticker):
+        calls.append(ticker)
+        return ticker != "BAD", fake_frame()
+
+    monkeypatch.setattr(earnings, "_fetch", fetch)
+    earnings.report_dates(["AAA", "BAD"])
+    monkeypatch.setattr(earnings, "_cache", None)               # as if the app restarted
+    dates = earnings.report_dates(["AAA", "BAD"])
+    assert calls == ["AAA", "BAD", "BAD"]                       # only the failed lookup again
+    pd.testing.assert_frame_equal(dates["AAA"], fake_frame())
+
+
+def test_a_damaged_save_is_ignored(monkeypatch, data_dir):
+    (data_dir / earnings.SAVED).write_bytes(b"not a pickle")
+    monkeypatch.setattr(earnings, "_fetch", lambda t: (True, fake_frame()))
+    assert not earnings.report_dates(["AAA"])["AAA"].empty
+
+
 def test_report_dates_are_looked_up_twice_a_day(monkeypatch):
     calls = []
 

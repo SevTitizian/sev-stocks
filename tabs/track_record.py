@@ -111,13 +111,25 @@ def show(market: Market, dark: bool) -> None:
         st.caption("If the actual moves run smaller or bigger than the estimates at some "
                    "level, the scale for that level is off.")
         st.dataframe(levels, width="stretch", column_config=config)
+        factors = track_record.scale_factors(log)
+        kinds = track_record.by(log, "kind")
+        kinds["Right direction"] *= 100
+        if factors:
+            kinds["Scale"] = [factors.get(k, factors["*"]) for k in kinds.index]
+        kinds.index = pd.Index([news.KINDS.get(k, k) for k in kinds.index], name="Kind of news")
+        st.markdown("**By kind of news**")
+        st.caption("Once the estimates can be scaled, each kind of news gets its own scale. A "
+                   "kind with only a few checked estimates stays close to the overall scale.")
+        st.dataframe(kinds.sort_values("Checked", ascending=False), width="stretch",
+                     column_config=config | {"Scale": st.column_config.NumberColumn(format="%.2f×")})
         if len(readers) > 1:
             st.markdown("**By reader**")
             st.dataframe(readers, width="stretch", column_config=config)
 
-        factor = track_record.scale_factor(log)
+        factor = factors["*"] if factors else None
         if factor:
-            st.toggle(f"Scale every estimate by {factor:.2f}× to match this record", key="use_record",
+            st.toggle(f"Scale the estimates to match this record: {factor:.2f}× overall, "
+                      "adjusted for each kind of news", key="use_record",
                       value=bool(storage.load_settings().get("use_track_record")),
                       on_change=lambda: storage.save_settings(use_track_record=st.session_state["use_record"]),
                       help="Multiplies the expected moves in the News impact tab. The record "

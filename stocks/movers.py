@@ -23,7 +23,9 @@ def board(view: pd.DataFrame, data: pd.DataFrame, hist: pd.DataFrame,
     """Every stock in `view` with its move today measured in usual days,
     biggest first: "Usual day" (its typical daily move, percent), "Times usual"
     (today's move divided by that), "Sector today" (the cap-weighted move of the
-    other top-50 stocks in its sector) and "Unusual" (more than `threshold`
+    other top-50 stocks in its sector), "Own move" (the part of today's move its
+    sector doesn't explain: its move minus the sector's, or all of it when no
+    other top-50 stock shares its sector) and "Unusual" (more than `threshold`
     usual days)."""
     top = data[data["Top 50"]] if "Top 50" in data else data
     rows = []
@@ -34,9 +36,10 @@ def board(view: pd.DataFrame, data: pd.DataFrame, hist: pd.DataFrame,
         sector = float((peers["Day %"] * weights).sum() / weights.sum()) if weights.sum() else None
         rows.append({"Ticker": stock["Ticker"], "Company": stock["Company"], "Sector": stock["Sector"],
                      "Day %": stock["Day %"], "Usual day": sigma,
-                     "Times usual": stock["Day %"] / sigma if sigma else 0.0, "Sector today": sector})
+                     "Times usual": stock["Day %"] / sigma if sigma else 0.0, "Sector today": sector,
+                     "Own move": stock["Day %"] - (sector or 0.0)})
     table = pd.DataFrame(rows, columns=["Ticker", "Company", "Sector", "Day %", "Usual day",
-                                        "Times usual", "Sector today"])
+                                        "Times usual", "Sector today", "Own move"])
     table["Unusual"] = table["Times usual"].abs() > threshold
     return table.sort_values("Times usual", key=abs, ascending=False, ignore_index=True)
 

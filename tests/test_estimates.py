@@ -114,6 +114,14 @@ def test_scale():
     assert o.expected == pytest.approx(SIGMA) and o.high == pytest.approx(1.5 * SIGMA)
 
 
+def test_scale_for_each_kind_of_news():
+    news = reading((+1, 3, ny("2026-12-19 09:00")), kind="contract")
+    o = estimates.outlook(news, "AAA", HIST, PRICES, CAPS, scale={"contract": 1.5, "*": 0.5})
+    assert o.expected == pytest.approx(3 * SIGMA)
+    o = estimates.outlook(news, "AAA", HIST, PRICES, CAPS, scale={"legal": 1.5, "*": 0.5})
+    assert o.expected == pytest.approx(SIGMA)                            # not a lawsuit: the overall scale
+
+
 def test_good_and_bad_cancel():
     o = estimates.outlook(reading((+1, 3, ny("2026-12-19 09:00")), (-1, 3, ny("2026-12-19 10:00"))),
                           "AAA", HIST, PRICES, CAPS)

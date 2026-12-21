@@ -118,6 +118,17 @@ def earnings_note(ticker: str, closes: pd.Series) -> str | None:
     return note
 
 
+def scale_note(scale: float | dict[str, float]) -> str:
+    """'Estimates are scaled by 1.20× to match the track record (contracts 1.45×, ...).'"""
+    factors = scale if isinstance(scale, dict) else {"*": scale}
+    note = f"Estimates are scaled by {factors['*']:.2f}× to match the track record"
+    own = [f"{news.KINDS[k].lower()} {v:.2f}×" for k, v in sorted(factors.items(), key=lambda kv: -kv[1])
+           if k in news.KINDS and round(v, 2) != round(factors["*"], 2)]
+    if own:
+        note += f", and by kind of news: {', '.join(own)}"
+    return note + " (see the Track record tab)."
+
+
 def news_detail(ticker: str, articles: list, reading, outlook, closes: pd.Series,
                 colors: dict) -> None:
     m1, m2, m3, m4 = st.columns(4)
@@ -228,8 +239,7 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
     elif client is not None:
         right.caption("Claude reads the headlines only when you press the button.")
     if market.scale != 1.0:
-        st.caption(f"Estimates are scaled by {market.scale:.2f}× to match the track record "
-                   "(see the Track record tab).")
+        st.caption(scale_note(market.scale))
 
     labels = dict(zip(view["Ticker"], view["Ticker"] + " · " + view["Company"]))
     rows, outlooks = [], {}
