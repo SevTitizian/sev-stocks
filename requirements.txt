@@ -1,6 +1,7 @@
-streamlit>=1.50
+streamlit>=1.65
 yfinance>=0.2.60
 pandas
 plotly
 lxml
 requests
+anthropic>=2.23
