@@ -1,0 +1,31 @@
+# Look and feel. Up is blue and down is red everywhere, so the accent is a
+# plain ink color instead of Streamlit's default red.
+
+[client]
+toolbarMode = "minimal"           # no Deploy button
+
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+baseFontSize = 15
+headingFontWeights = 600
+metricValueFontSize = "1.5rem"
+baseRadius = "small"
+buttonRadius = "small"
+
+# Streamlit draws "good" in green and "bad" in red (metric deltas, sparklines,
+# badges); these make that blue and red, to match the charts
+[theme.light]
+primaryColor = "#262730"
+greenColor = "#2a78d6"
+blueColor = "#2a78d6"
+redColor = "#e34948"
+borderColor = "#e6e4df"
+dataframeHeaderBackgroundColor = "#f7f6f3"
+
+[theme.dark]
+primaryColor = "#e8e6e1"
+greenColor = "#3987e5"
+blueColor = "#3987e5"
+redColor = "#e66767"
+borderColor = "#2b2d33"
+dataframeHeaderBackgroundColor = "#16181d"

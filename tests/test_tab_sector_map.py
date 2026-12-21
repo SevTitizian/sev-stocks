@@ -56,4 +56,4 @@ def test_no_map_for_funds_alone(market):
     at.sidebar.segmented_control(key="show").set_value("Watchlist")
     app.run()
     assert treemap(app) is None
-    assert any("no map" in i.value for i in at.info)
+    assert any("no map" in c.value for c in at.caption)

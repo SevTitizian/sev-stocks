@@ -22,7 +22,7 @@ def test_keyword_matching_reads_the_news_by_itself(market):
     at = app.run(NEWS)
     state = at.session_state["news"]
     assert state["time"] is not None and len(state["items"]) == 50
-    assert any("ant auth login" in i.value for i in at.info)
+    assert any("ant auth login" in c.value for c in at.caption)
     assert not [s for s in at.selectbox if s.key == "model"]          # no model to pick without Claude
     assert at.button(key="news_scan").label == "Scan again"
     impact = app.table("Expected")

@@ -13,7 +13,7 @@ import streamlit as st
 from stocks import claude_reader, earnings, estimates, news, reader, storage
 from stocks.market_data import Market
 from tabs.news_scan import claude_client, current_model, news_stale, news_state, remember, scan_news
-from tabs.shared import count_of, headline_list, md, ny_day, palette
+from tabs.shared import count_of, headline_list, how_it_works, md, ny_day, palette
 
 
 def fmt_range(low: float, high: float) -> str:
@@ -153,7 +153,8 @@ def news_detail(ticker: str, articles: list, reading, outlook, closes: pd.Series
     pairs = sorted(zip(reading.events, outlook.events), key=lambda p: abs(p[1].expected),
                    reverse=True)
     for event, eo in pairs:
-        with st.container(border=True):
+        st.divider()
+        with st.container():
             badge = ":blue-badge[▲ Good news]" if event.direction > 0 else ":red-badge[▼ Bad news]"
             st.markdown(f"{badge} **{md(event.title)}**")
             facts = [news.KINDS[event.kind], news.SEVERITY[event.severity],
@@ -180,14 +181,18 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
     state = news_state()
     model = current_model()
 
-    st.caption("Reads each stock's latest headlines, sorts them into events like earnings, "
-               "contracts, lawsuits or scandals, and estimates how far news like that usually "
-               "moves a stock this jumpy. These are rough estimates, not predictions.")
+    how_it_works(
+        "Reads each stock's latest headlines, sorts them into events like earnings, contracts, "
+        "lawsuits or scandals, and estimates how far news like that usually moves a stock this "
+        "jumpy. These are rough estimates, not predictions.\n\n"
+        "In the chart, bars show the typical move for each stock's recent news (the 20 "
+        "biggest). Dots show how far each stock has actually moved since, after taking out the "
+        "rest of the top 50's move (left in for market-wide news like tariffs). No dot means "
+        "the stock hasn't traded since its news.")
     if client is None:
-        st.info("Headlines are matched against phrases like “wins contract” or “CEO resigns”, "
-                "which is free but misses context. To have Claude read them instead, sign in "
-                "with `ant auth login` (or set `ANTHROPIC_API_KEY`) and restart the app. "
-                "The README has the steps.", icon=":material/info:")
+        st.caption("Reading headlines by keyword (free, but it misses context). To have Claude "
+                   "read them, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`, then "
+                   "restart. Steps are in the README.")
         left, right = st.columns([1, 5], vertical_alignment="center")
         middle = None
     else:
@@ -255,10 +260,6 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
         table = table.sort_values("Expected", key=abs, ascending=False, na_position="last",
                                   ignore_index=True)
         if table["Expected"].notna().any():
-            st.caption("Bars show the typical move for each stock's recent news (the 20 "
-                       "biggest). Dots show how far each stock has actually moved since, after "
-                       "taking out the rest of the top 50's move (left in for market-wide news "
-                       "like tariffs). No dot means the stock hasn't traded since its news.")
             expected_moves_chart(table, colors["up"], colors["down"], colors["ink"],
                                  colors["quiet"], colors["surface"])
 
@@ -277,7 +278,7 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
                                            "much the stock usually moves in a day"),
                 "Range": st.column_config.TextColumn("Likely range"),
                 "Since news": st.column_config.NumberColumn(
-                    format="%+.1f%%", help="Move since the first story, minus the move of the "
+                    "Since the news", format="%+.1f%%", help="Move since the first story, minus the move of the "
                                            "rest of the top 50 (left in for market-wide news)"),
                 "Status": st.column_config.TextColumn(
                     help="Whether the stock has already moved the way the news suggests"),
@@ -285,7 +286,7 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
                 "Biggest story": st.column_config.TextColumn(width="large"),
             },
         )
-        st.caption("Click a row to see that stock's headlines below.")
+        st.caption("Click a row for its headlines.")
 
     if st.session_state.get("news_pick") not in (None, *labels.values()):
         st.session_state["news_pick"] = None     # e.g. its sector was filtered out

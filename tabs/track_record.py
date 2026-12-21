@@ -12,7 +12,7 @@ import streamlit as st
 from stocks import claude_reader, market_data, news, storage, track_record
 from stocks.market_data import Market
 from tabs.news_scan import keep_news_fresh
-from tabs.shared import count_of, palette
+from tabs.shared import count_of, how_it_works, palette
 
 
 def reader_label(entry: dict) -> str:
@@ -55,11 +55,11 @@ def record_chart(done: pd.DataFrame, colors: dict) -> None:
 def show(market: Market, dark: bool) -> None:
     keep_news_fresh(market)
     colors = palette(dark)
-    st.caption("Every estimate is saved when the app reads the news. Three trading days later, "
-               "it's checked against how far the stock actually moved from the close before the "
-               "news, after taking out the rest of the top 50's move (left in for market-wide "
-               "news). Stories whose headlines already report the move aren't counted, since the "
-               "headline gives the answer away.")
+    how_it_works("Every estimate is saved when the app reads the news. Three trading days "
+                 "later, it's checked against how far the stock actually moved from the close "
+                 "before the news, after taking out the rest of the top 50's move (left in for "
+                 "market-wide news). Stories whose headlines already report the move aren't "
+                 "counted, since the headline gives the answer away.")
     log = track_record.entries()
     hist = market.hist
     gone = sorted({e["ticker"] for e in log if "checked" not in e and e["ticker"] not in hist})
@@ -76,19 +76,18 @@ def show(market: Market, dark: bool) -> None:
     card = track_record.scorecard(log)
 
     if card is None:
-        st.info(f"Nothing checked yet: {count_of(len(waiting), 'estimate')} waiting for three "
-                "trading days to pass." if len(waiting) else
-                "No estimates saved yet. They're saved whenever the app reads the news.",
-                icon=":material/hourglass_top:")
+        st.caption(f"Nothing checked yet: {count_of(len(waiting), 'estimate')} waiting for three "
+                   "trading days to pass." if len(waiting) else
+                   "No estimates saved yet. They're saved whenever the app reads the news.")
     else:
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Estimates checked", card["checked"])
-        m2.metric("Right direction", f"{card['right']:.0%}",
+        m1.metric("Checked", card["checked"])
+        m2.metric("Got the direction right", f"{card['right']:.0%}",
                   help="Share of estimates where the stock moved the way the news pointed. "
                        "A coin flip would get about half.")
         m3.metric("Average estimate", f"±{card['estimated']:.1f}%",
                   help="The average size of the estimated moves")
-        m4.metric("Average actual move", f"{card['actual']:+.1f}%",
+        m4.metric("Average real move", f"{card['actual']:+.1f}%",
                   help="The average move in the direction the estimates pointed. Negative "
                        "means the stocks went the other way.")
         if card["scale"] is not None:

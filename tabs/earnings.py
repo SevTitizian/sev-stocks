@@ -8,12 +8,13 @@ import streamlit as st
 
 from stocks import earnings, estimates, news
 from stocks.market_data import Market
+from tabs.shared import how_it_works
 
 
 def show(view: pd.DataFrame, market: Market) -> None:
-    st.caption("When the companies here report earnings next, and how far each stock moved on "
-               "its last four report days. Report days are often a stock's biggest move of "
-               "the quarter.")
+    how_it_works("When the companies here report earnings next, and how far each stock moved "
+                 "on its last four report days. Report days are often a stock's biggest move "
+                 "of the quarter.")
     span = st.segmented_control("Reporting within", ["2 weeks", "1 month", "3 months"],
                                 default="2 weeks", key="earnings_span") or "2 weeks"
     with st.spinner("Looking up report dates…"):
@@ -38,8 +39,7 @@ def show(view: pd.DataFrame, market: Market) -> None:
     unknown = [t for t, sector in zip(view["Ticker"], view["Sector"])     # funds don't report
                if sector != "Fund" and (dates.get(t) is None or dates[t].empty)]
     if not rows:
-        st.info(f"None of the stocks here report earnings in the next {span}.",
-                icon=":material/event_busy:")
+        st.caption(f"No reports in the next {span}.")
     else:
         table = pd.DataFrame(rows).sort_values(["Date", "Ticker"], ignore_index=True)
         biggest = float(table["Typical move"].max()) if table["Typical move"].notna().any() else 10.0

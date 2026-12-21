@@ -21,7 +21,7 @@ def show(view: pd.DataFrame, data: pd.DataFrame, hist: pd.DataFrame, dark: bool)
     closes = closes_of(hist, ticker)
     row = view.set_index("Ticker").loc[ticker]
     if closes.empty:
-        st.info(f"No price history for {ticker} yet.")
+        st.caption(f"No price history for {ticker} yet.")
         return
     end = closes.index.max()
     start = {

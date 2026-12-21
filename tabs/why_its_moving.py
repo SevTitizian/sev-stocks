@@ -11,20 +11,20 @@ import streamlit as st
 from stocks import earnings, movers, news, reader
 from stocks.market_data import Market
 from tabs.news_scan import NEWS_REFRESH, keep_news_fresh, news_state
-from tabs.shared import headline_list, md, ny_day
+from tabs.shared import headline_list, how_it_works, md, ny_day
 
 
 def show(view: pd.DataFrame, market: Market) -> None:
     keep_news_fresh(market)
     state = news_state()
-    st.caption("Stocks moving more than twice their usual daily amount today, and the headlines "
-               "from the last three days that might explain it. A big move with no news behind "
-               "it often follows its sector, or news that hasn't been reported yet.")
+    how_it_works("Stocks moving more than twice their usual daily amount today, and the "
+                 "headlines from the last three days that might explain it. A big move with no "
+                 "news behind it often follows its sector, or news that hasn't been reported yet.")
     table = movers.board(view, market.data, market.hist)
     flagged = table[table["Unusual"]]
     if flagged.empty:
-        st.info("Nothing here is moving more than twice its usual daily amount today. These "
-                "three moved the most for their size.", icon=":material/check_circle:")
+        st.caption("A quiet day: nothing is moving more than twice its usual amount. These "
+                   "three moved the most for their size.")
         flagged = table.head(3)
     st.dataframe(
         flagged.drop(columns=["Unusual"]), hide_index=True, width="stretch",
@@ -59,7 +59,8 @@ def show(view: pd.DataFrame, market: Market) -> None:
         why = movers.reasons(articles, reading, ticker, row["Company"], now)
         reported = earnings.last_report(reports.get(ticker), now)
         sector = row["Sector today"]
-        with st.container(border=True):
+        st.divider()
+        with st.container():
             badge = ":blue-badge[▲ Up]" if up else ":red-badge[▼ Down]"
             st.markdown(f"{badge} **{ticker} · {md(row['Company'])}** {row['Day %']:+.2f}% today")
             context = f"{abs(row['Times usual']):.1f} times its usual day (±{row['Usual day']:.1f}%)."
@@ -78,7 +79,7 @@ def show(view: pd.DataFrame, market: Market) -> None:
                 st.markdown(headline_list([a for a in event.articles if a.published >= since]))
                 found = True
             if why["reports"]:
-                st.markdown("Headlines about the move:")
+                st.markdown("What's being said about it:")
                 st.markdown(headline_list(why["reports"]))
                 found = True
             if not found:
@@ -86,5 +87,5 @@ def show(view: pd.DataFrame, market: Market) -> None:
                 st.markdown("No headline from the last three days explains it."
                             + (" Its sector is moving the same way." if same_way else ""))
                 if why["latest"]:
-                    st.markdown("Latest headlines:")
+                    st.markdown("Latest news:")
                     st.markdown(headline_list(why["latest"]))

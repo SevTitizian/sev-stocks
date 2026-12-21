@@ -18,6 +18,8 @@ LINE = "#2a78d6"
 INK_LIGHT, INK_DARK = "#31333f", "#fafafa"
 QUIET_LIGHT, QUIET_DARK = "#83858c", "#a3a8b8"
 SURFACE_LIGHT, SURFACE_DARK = "#ffffff", "#0e1117"
+# Up and down as text: a step darker on white, so small numbers stay readable
+UP_TEXT, DOWN_TEXT = "#1f64b8", "#c4353a"
 
 
 def is_dark() -> bool:
@@ -30,13 +32,44 @@ def is_dark() -> bool:
 def palette(dark: bool) -> dict:
     return dict(up=UP_DARK if dark else UP, down=DOWN_DARK if dark else DOWN,
                 ink=INK_DARK if dark else INK_LIGHT, quiet=QUIET_DARK if dark else QUIET_LIGHT,
-                surface=SURFACE_DARK if dark else SURFACE_LIGHT, mid=MID_DARK if dark else MID_LIGHT)
+                surface=SURFACE_DARK if dark else SURFACE_LIGHT, mid=MID_DARK if dark else MID_LIGHT,
+                up_text=UP_DARK if dark else UP_TEXT, down_text=DOWN_DARK if dark else DOWN_TEXT)
+
+
+def tone(v: float, colors: dict) -> str:
+    """The text color for a move: blue up, red down, the page's ink at zero."""
+    if v != v or v == 0:
+        return colors["ink"]
+    return colors["up_text"] if v > 0 else colors["down_text"]
+
+
+def how_it_works(text: str) -> None:
+    """A tab's explanation, out of the way until someone asks for it."""
+    with st.popover("How this works", icon=":material/help_outline:", type="tertiary"):
+        st.markdown(text)
+
+
+def market_status(now: pd.Timestamp) -> str:
+    """'Market open' on weekdays from 9:30 to 4 in New York, else 'Market closed'.
+    Holidays aren't known, so they show as open."""
+    now = now.tz_convert(NEW_YORK)
+    minutes = now.hour * 60 + now.minute
+    return "Market open" if now.weekday() < 5 and 570 <= minutes < 960 else "Market closed"
 
 
 def fmt_cap(v: float) -> str:
     if v != v:
         return "—"                                   # funds have no market cap
     return f"${v / 1e12:.2f}T" if v >= 1e12 else f"${v / 1e9:.0f}B"
+
+
+def fmt_price(v: float) -> str:
+    return "—" if v != v else f"${v:,.2f}"
+
+
+def fmt_pct(v: float, places: int = 2) -> str:
+    """'+1.23%', with a real minus sign so the columns line up."""
+    return "—" if v != v else f"{v:+.{places}f}%".replace("-", "−")
 
 
 def count_of(n: int, thing: str) -> str:

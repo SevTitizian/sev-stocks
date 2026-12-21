@@ -11,7 +11,7 @@ def test_unusual_moves_and_their_headlines(market):
     assert list(app.table("Times usual")["Ticker"]) == ["ARKA"]
     text = app.text()
     assert "Pentagon contract" in text and "times its usual day" in text
-    assert "Headlines about the move" in text and "Jump 9%" in text
+    assert "What's being said about it" in text and "Jump 9%" in text
 
 
 def test_nothing_unusual(market):
@@ -19,7 +19,7 @@ def test_nothing_unusual(market):
     at = app.run(MOVING)
     next(m for m in at.sidebar.multiselect if m.label == "Sectors").set_value(["Energy"])
     app.run(MOVING)
-    assert any(i.value.startswith("Nothing here is moving more than twice") for i in at.info)
+    assert any(c.value.startswith("A quiet day") for c in at.caption)
     assert len(app.table("Times usual")) == 3                          # the three biggest moves instead
 
 

@@ -33,7 +33,7 @@ def test_no_estimates_yet(market, monkeypatch):
     monkeypatch.setattr(news, "fetch_news", lambda *a, **k: [])         # no headlines at all
     app = App()
     at = app.run(RECORD)
-    assert [i.value for i in at.info] == ["No estimates saved yet. They're saved whenever the app reads the news."]
+    assert "No estimates saved yet. They're saved whenever the app reads the news." in app.text()
 
 
 def test_estimates_wait_three_sessions(market):
@@ -52,7 +52,7 @@ def test_the_scorecard(market):
     assert len(seeded) == 24 and all(e["actual"] is not None for e in seeded)
     assert all(days.get_loc(pd.Timestamp(e["end"])) - days.get_loc(pd.Timestamp(e["start"])) == 3
                for e in seeded)                                        # three sessions later
-    assert app.metrics()["Estimates checked"] == "23"                  # the one that reported its move isn't counted
+    assert app.metrics()["Checked"] == "23"                  # the one that reported its move isn't counted
     assert any(t.get("name") == "Estimate = actual" for c in app.charts() for t in c["data"])
     frames = [d.value for d in at.dataframe]
     assert any(f.index.name == "Severity" for f in frames) and any(f.index.name == "Read by" for f in frames)

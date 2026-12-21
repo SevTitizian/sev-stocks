@@ -24,6 +24,11 @@ def no_waiting(monkeypatch):
     monkeypatch.setattr(market_data, "time", NS(sleep=lambda seconds: None))
 
 
+def header(at) -> str:
+    """The header and the summary strip under it, as HTML."""
+    return next(h.proto.body for h in at.get("html") if "sev-head" in h.proto.body)
+
+
 def refresh(at) -> None:
     next(b for b in at.sidebar.button if b.label == "Refresh").click()
 
@@ -31,15 +36,14 @@ def refresh(at) -> None:
 def test_the_page(market):
     app = App()
     at = app.run()
-    assert at.title[0].value == "Sev Stocks"
+    top_of_page = header(at)
+    assert "Sev Stocks" in top_of_page and ("Market open" in top_of_page or "Market closed" in top_of_page)
     assert [t.label for t in at.tabs] == [RANKINGS, MAP, DETAIL, NEWS, MOVING, EARNINGS, RECORD]
     top = [fake_market.QUOTES[t] for t in fake_market.TOP_50]
     moves = [q["regularMarketPrice"] / q["regularMarketPreviousClose"] - 1 for q in top]
-    m = app.metrics()
-    assert m["Combined market cap"] == fmt_cap(sum(q["marketCap"] for q in top))
-    assert m["Up / down today"] == f"{sum(x > 0 for x in moves)} / {sum(x < 0 for x in moves)}"
-    assert m["Top gainer · ARKA"] == "$100.00" and "Cap-weighted move today" in m
-    assert any(c.value.startswith("Last updated") for c in at.caption)
+    assert fmt_cap(sum(q["marketCap"] for q in top)) in top_of_page
+    assert f"{sum(x > 0 for x in moves)} / {sum(x < 0 for x in moves)}" in top_of_page
+    assert "Best · ARKA" in top_of_page and "Weighted by market cap" in top_of_page
     assert "news" not in at.session_state                              # no news read while those tabs are closed
     assert not at.sidebar.segmented_control                            # no Show switch without a watchlist
 
@@ -76,8 +80,8 @@ def test_a_fund_alone(market):
     at = app.run()
     at.sidebar.segmented_control(key="show").set_value("Watchlist")
     app.run()
-    m = app.metrics()                                                  # no market cap to weight the move by
-    assert m["Combined market cap"] == "—" and "Average move today" in m
+    top_of_page = header(at)                                           # no market cap to weight the move by
+    assert ">—</b>" in top_of_page and "Average of these stocks" in top_of_page
 
 
 def test_sector_filter(market):

@@ -14,6 +14,8 @@ Run with:  ./run.sh
 """
 
 from datetime import datetime
+from html import escape
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -21,12 +23,16 @@ import streamlit as st
 import tabs
 from stocks import market_data, storage, track_record
 from tabs import news_scan
-from tabs.shared import fmt_cap, is_dark
+from tabs.shared import fmt_cap, fmt_pct, fmt_price, is_dark, market_status, palette, tone
 
 TABS = ["Rankings", "Sector map", "Stock detail", "News impact", "Why it's moving",
         "Earnings", "Track record"]
 
-st.set_page_config(page_title="Sev Stocks", page_icon="📈", layout="wide")
+HERE = Path(__file__).parent
+
+st.set_page_config(page_title="Sev Stocks", page_icon=str(HERE / "assets" / "favicon.png"),
+                   layout="wide")
+st.html(HERE / "assets" / "style.css")
 
 
 def update_watchlist() -> None:
@@ -48,37 +54,53 @@ def update_watchlist() -> None:
     storage.save_settings(watchlist=st.session_state["watchlist"])
 
 
-def summary_row(view: pd.DataFrame) -> None:
-    """Combined market cap, today's move, how many are up, and the best and worst."""
-    advancers = int((view["Day %"] > 0).sum())
-    decliners = int((view["Day %"] < 0).sum())
+def summary(view: pd.DataFrame) -> list[tuple[str, str, float | None, str]]:
+    """The strip under the header: (label, value, move to color it by, tooltip)."""
     caps = view["Market Cap"].fillna(0)                  # funds have no market cap
     weighted = (view["Day %"] * caps).sum() / caps.sum() if caps.sum() else view["Day %"].mean()
     best = view.loc[view["Day %"].idxmax()]
     worst = view.loc[view["Day %"].idxmin()]
+    up, down = int((view["Day %"] > 0).sum()), int((view["Day %"] < 0).sum())
+    return [
+        ("Market cap", fmt_cap(caps.sum()) if caps.sum() else "—", None,
+         "All of these companies together"),
+        ("Today", fmt_pct(weighted), weighted,
+         "Weighted by market cap" if caps.sum() else "Average of these stocks"),
+        ("Up / down", f"{up} / {down}", None, "How many are up and down today"),
+        (f"Best · {best['Ticker']}", fmt_pct(best["Day %"]), best["Day %"], fmt_price(best["Price"])),
+        (f"Worst · {worst['Ticker']}", fmt_pct(worst["Day %"]), worst["Day %"], fmt_price(worst["Price"])),
+    ]
 
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Combined market cap", fmt_cap(caps.sum()) if caps.sum() else "—")
-    c2.metric("Cap-weighted move today" if caps.sum() else "Average move today", f"{weighted:+.2f}%")
-    c3.metric("Up / down today", f"{advancers} / {decliners}")
-    c4.metric(f"Top gainer · {best['Ticker']}", f"${best['Price']:,.2f}", f"{best['Day %']:+.2f}%")
-    c5.metric(f"Top loser · {worst['Ticker']}", f"${worst['Price']:,.2f}", f"{worst['Day %']:+.2f}%")
-    st.caption(f"Last updated {datetime.now():%b %d, %Y %I:%M:%S %p}")
 
+def header(view: pd.DataFrame, dark: bool) -> None:
+    """The name on the left, whether the market is open on the right, and a thin
+    strip of today's numbers underneath."""
+    colors = palette(dark)
+    status = market_status(pd.Timestamp.now(tz="UTC"))
+    updated = f"{datetime.now():%I:%M %p}".lstrip("0")
+    cells = "".join(
+        f'<div title="{escape(tip)}"><span>{escape(label)}</span>'
+        f'<b style="color:{tone(move, colors) if move is not None else colors["ink"]}">'
+        f'{escape(value)}</b></div>'
+        for label, value, move, tip in summary(view))
+    st.html(f"""
+<div class="sev-head">
+  <div class="sev-name">Sev Stocks<span>the 50 biggest S&amp;P 500 companies</span></div>
+  <div class="sev-clock"><i class="{'open' if status == 'Market open' else 'closed'}"></i>
+    {status} · updated {updated}</div>
+</div>
+<div class="sev-strip">{cells}</div>""")
 
-st.title("Sev Stocks")
-st.caption("The 50 largest S&P 500 companies by market cap, re-ranked on every refresh.")
 
 st.session_state.setdefault("watchlist", list(storage.load_settings().get("watchlist", [])))
 
 with st.sidebar:
-    st.header("Controls")
-    if st.button("Refresh", width="stretch"):
+    if st.button("Refresh", icon=":material/refresh:", width="stretch"):
         market_data.refresh()
     auto = st.toggle("Auto-refresh every minute", value=False,
                      help="Also checks the news every 15 minutes (free keyword matching) and "
                           "pops up a notice when a major story breaks.")
-    st.multiselect("Watchlist", list(st.session_state["watchlist"]), key="watchlist",
+    st.multiselect("My watchlist", list(st.session_state["watchlist"]), key="watchlist",
                    accept_new_options=True, on_change=update_watchlist,
                    placeholder="Add a ticker, like SHOP",
                    help="Follow any US-listed stock or fund alongside the top 50. "
@@ -94,7 +116,7 @@ with st.sidebar:
         sectors = sorted(market_data.load_constituents()["Sector"].unique())
     except Exception:
         sectors = []
-    picked = st.multiselect("Sectors", sectors, default=sectors)
+    picked = st.multiselect("Sectors", sectors, placeholder="All sectors")
 
 
 @st.fragment(run_every=60 if auto else None)
@@ -121,14 +143,14 @@ def dashboard():
     if storage.load_settings().get("use_track_record"):
         scale = track_record.scale_factor(track_record.entries()) or 1.0
     market = market_data.Market(data, hist, scale)
-    summary_row(view)
+    header(view, dark)
 
     # on_change="rerun" lets a tab tell whether it's open, so the news tabs do
     # their work (and spend money on Claude) only while someone is looking
     (rankings_tab, map_tab, detail_tab, news_tab, moving_tab, earnings_tab,
      record_tab) = st.tabs(TABS, key="tab", on_change="rerun")
     with rankings_tab:
-        tabs.rankings.show(view, starred=bool(watch))
+        tabs.rankings.show(view, starred=bool(watch), dark=dark)
     with map_tab:
         tabs.sector_map.show(view, showing, dark)
     with detail_tab:
@@ -153,5 +175,5 @@ def dashboard():
 
 dashboard()
 
-st.caption("Data from Yahoo Finance (via yfinance) and Wikipedia's S&P 500 list. "
-           "Quotes may be delayed up to 15 minutes. Not investment advice.")
+st.html('<div class="sev-foot">Data: Yahoo Finance · Wikipedia · quotes can be 15 min late · '
+        'not investment advice</div>')

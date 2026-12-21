@@ -15,11 +15,10 @@ def show(view: pd.DataFrame, showing: str, dark: bool) -> None:
     """`showing` is the sidebar's Show choice: Top 50, Watchlist or Both."""
     tm = view[view["Market Cap"] > 0]               # funds have no market cap to size by
     if tm.empty:
-        st.info("Funds have no market cap to size the boxes by, so there's no map for them.")
+        st.caption("Funds have no market cap to size the boxes by, so there's no map for them.")
         return
     colors = palette(dark)
-    st.caption("Box size is market cap. Color is today's move: blue is up, red is down, "
-               "capped at ±3%.")
+    st.caption("Size is market cap, color is today's move (shading stops at ±3%).")
     tm = tm.assign(
         Label=tm["Ticker"] + "<br>" + tm["Day %"].map(arrow),
         Cap=tm["Market Cap"].map(fmt_cap),
@@ -37,5 +36,5 @@ def show(view: pd.DataFrame, showing: str, dark: bool) -> None:
                       "<br>Market cap %{customdata[1]}<br>Today %{customdata[2]:+.2f}%<extra></extra>",
     )
     fig.update_layout(margin=dict(t=10, l=0, r=0, b=0), height=640,
-                      coloraxis_colorbar=dict(title="Day %", ticksuffix="%"))
+                      coloraxis_colorbar=dict(title="Today", ticksuffix="%"))
     st.plotly_chart(fig, width="stretch")

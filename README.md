@@ -36,7 +36,7 @@ It opens at http://localhost:8501 and loads in a few seconds. Stop it with Ctrl+
   stocks actually did.
 
 The sidebar has a Refresh button, a one-minute auto-refresh toggle, the
-watchlist, and a sector filter. Every refresh re-ranks the list, so a company
+watchlist, and a sector filter (all sectors until you pick some). Every refresh re-ranks the list, so a company
 that climbs into the top 50 shows up right away.
 
 ### Watchlist
@@ -161,7 +161,7 @@ Git ignores the folder.
 
 ## How it's organized
 
-    app.py                the page: sidebar, summary row, and the tabs
+    app.py                the page: header, sidebar, summary strip, and the tabs
     tabs/                 one file per tab, each with a show() that draws it
       rankings.py         Rankings
       sector_map.py       Sector map
@@ -172,6 +172,8 @@ Git ignores the folder.
       track_record.py     Track record
       news_scan.py        reading the news while the page is open, and the alerts
       shared.py           colors and formatting the tabs share
+    assets/               the tab icon and a little CSS for the header and summary strip
+    .streamlit/           config.toml: the theme (font, colors, corners), and no Deploy button
     stocks/               getting the data and doing the math; nothing here draws the page
       market_data.py      the top 50, the watchlist and their prices
       news.py             headlines from Yahoo Finance
@@ -208,7 +210,7 @@ Each test file covers one file of the app:
 - `test_tab_<name>.py` covers the tab in `tabs/<name>.py`, running the whole
   app with that tab open.
 - `test_shared.py` covers `tabs/shared.py`. `test_app.py` covers `app.py`: the
-  summary row, the sidebar, and what happens when Yahoo doesn't respond.
+  header and summary strip, the sidebar, and what happens when Yahoo doesn't respond.
 - `fake_market.py` is the made-up market, `helpers.py` holds what the tests
   share, and `conftest.py` gives every test its own empty data folder.
 

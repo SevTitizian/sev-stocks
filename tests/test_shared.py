@@ -17,6 +17,37 @@ def test_arrow(move, text):
     assert shared.arrow(move) == text
 
 
+@pytest.mark.parametrize("price, text", [(1302.349, "$1,302.35"), (8.5, "$8.50"), (float("nan"), "—")])
+def test_fmt_price(price, text):
+    assert shared.fmt_price(price) == text
+
+
+def test_fmt_pct():
+    assert shared.fmt_pct(1.234) == "+1.23%"
+    assert shared.fmt_pct(-12.345, 1) == "−12.3%"                    # a real minus, as wide as the plus
+    assert shared.fmt_pct(float("nan")) == "—"
+
+
+def test_tone():
+    colors = shared.palette(False)
+    assert shared.tone(2.0, colors) == shared.UP_TEXT
+    assert shared.tone(-2.0, colors) == shared.DOWN_TEXT
+    assert shared.tone(0.0, colors) == shared.tone(float("nan"), colors) == shared.INK_LIGHT
+    assert shared.tone(2.0, shared.palette(True)) == shared.UP_DARK
+
+
+@pytest.mark.parametrize("when, status", [
+    ("2026-12-21 09:29", "Market closed"),                           # a Monday, just before the open
+    ("2026-12-21 09:30", "Market open"),
+    ("2026-12-21 15:59", "Market open"),
+    ("2026-12-21 16:00", "Market closed"),
+    ("2026-12-19 12:00", "Market closed"),                           # a Saturday
+])
+def test_market_status(when, status):
+    assert shared.market_status(pd.Timestamp(when, tz="America/New_York")) == status
+    assert shared.market_status(pd.Timestamp(when, tz="America/New_York").tz_convert("UTC")) == status
+
+
 def test_count_of():
     assert [shared.count_of(n, "stock") for n in (0, 1, 2)] == ["0 stocks", "1 stock", "2 stocks"]
 

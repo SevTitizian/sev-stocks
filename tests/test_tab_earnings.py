@@ -32,7 +32,7 @@ def test_funds_dont_report(market):
     at = app.run(EARNINGS)
     at.sidebar.segmented_control(key="show").set_value("Watchlist")
     app.run(EARNINGS)
-    assert any(i.value == "None of the stocks here report earnings in the next 2 weeks." for i in at.info)
+    assert any(c.value == "No reports in the next 2 weeks." for c in at.caption)
     assert "no report dates" not in app.text()                         # not missing: funds just don't
 
 

@@ -48,4 +48,4 @@ def test_a_stock_with_no_history_yet(market):
     at = app.run()
     at.selectbox(key="detail_pick").set_value("NEWC · Newco Inc.")
     app.run()
-    assert any(i.value == "No price history for NEWC yet." for i in at.info)
+    assert any(c.value == "No price history for NEWC yet." for c in at.caption)
