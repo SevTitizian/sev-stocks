@@ -1,5 +1,5 @@
-"""The keyword reader: which headlines become events, and of what kind,
-direction and severity.
+"""stocks/keyword_reader.py: which headlines become events, and of what
+kind, direction and severity.
 
 Each case is a headline as Yahoo lists it, the stock whose news it is, and
 the events the reader should find in it (an empty list means none).
@@ -7,8 +7,8 @@ the events the reader should find in it (an empty list means none).
 
 import pytest
 
-import news_impact as news
-from conftest import article
+from helpers import article
+from stocks.keyword_reader import read_with_keywords, reports_own_move
 
 # (ticker, company, market cap, headline, expected [(kind, direction, severity)])
 CASES = [
@@ -89,14 +89,14 @@ CASES = [
 @pytest.mark.parametrize("ticker, company, cap, title, want", CASES,
                          ids=[f"{c[0]}: {c[3][:60]}" for c in CASES])
 def test_headline(ticker, company, cap, title, want):
-    reading = news.read_with_keywords([article(title)], ticker, company, cap)
+    reading = read_with_keywords([article(title)], ticker, company, cap)
     assert sorted((e.kind, e.direction, e.severity) for e in reading.events) == sorted(want)
 
 
 def test_one_event_per_headline():
     """A headline with several matches counts once, as its most severe."""
-    reading = news.read_with_keywords([article("UnitedHealth CEO resigns amid DOJ probe")],
-                                      "UNH", "UnitedHealth Group", 3.3e11)
+    reading = read_with_keywords([article("UnitedHealth CEO resigns amid DOJ probe")],
+                                 "UNH", "UnitedHealth Group", 3.3e11)
     assert len(reading.events) == 1
 
 
@@ -104,11 +104,26 @@ def test_events_group_their_headlines():
     """Two headlines about the same kind of news become one event."""
     titles = ["Lockheed Martin wins $11 billion Pentagon contract for F-35 parts",
               "Lockheed Martin awarded $2 billion Navy contract"]
-    reading = news.read_with_keywords([article(t, n=i) for i, t in enumerate(titles)],
-                                      "LMT", "Lockheed Martin", 1.1e11)
+    reading = read_with_keywords([article(t, n=i) for i, t in enumerate(titles)],
+                                 "LMT", "Lockheed Martin", 1.1e11)
     assert [(e.kind, len(e.articles)) for e in reading.events] == [("contract", 2)]
     assert reading.reader == "keywords"
 
 
 def test_no_headlines():
-    assert news.read_with_keywords([], "AAPL", "Apple Inc.", 4e12).events == []
+    assert read_with_keywords([], "AAPL", "Apple Inc.", 4e12).events == []
+
+
+# Headlines that report the stock's own move come out after the move began
+@pytest.mark.parametrize("ticker, company, title, reports", [
+    ("LRCX", "Lam Research", "Applied Materials Soars 6%, Lam Research Up 7% as chip rally extends", True),
+    ("PANW", "Palo Alto Networks", "Palo Alto Networks Stocks Jump 7.41% to a Record", True),
+    ("V", "Visa Inc.", "Visa (V) shares slip after DOJ suit", True),
+    ("V", "Visa Inc.", "Visa Inc. shares slip after DOJ suit", True),
+    ("V", "Visa Inc.", "Visa rises premarket on upgrade", False),
+    ("V", "Visa Inc.", "Could Visa stock fall 20%?", False),
+    ("V", "Visa Inc.", "Mastercard jumps after earnings", False),
+    ("AMAT", "Applied Materials", "Applied Materials Soars 6%, Lam Research Up 7%", True),
+])
+def test_reports_own_move(ticker, company, title, reports):
+    assert reports_own_move(title, ticker, company) is reports

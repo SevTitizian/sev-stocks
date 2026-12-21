@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-import news_impact as news
+from stocks import estimates, keyword_reader, news
 
 THRESHOLD = 2.0    # times the stock's typical daily move
 WINDOW_DAYS = 3    # how recent a headline must be to explain today's move
@@ -28,7 +28,7 @@ def board(view: pd.DataFrame, data: pd.DataFrame, hist: pd.DataFrame,
     top = data[data["Top 50"]] if "Top 50" in data else data
     rows = []
     for _, stock in view.iterrows():
-        sigma = news.typical_move(hist[stock["Ticker"]]) if stock["Ticker"] in hist else 2.0
+        sigma = estimates.typical_move(hist[stock["Ticker"]]) if stock["Ticker"] in hist else 2.0
         peers = top[(top["Sector"] == stock["Sector"]) & (top["Ticker"] != stock["Ticker"])]
         weights = peers["Market Cap"].fillna(0)
         sector = float((peers["Day %"] * weights).sum() / weights.sum()) if weights.sum() else None
@@ -52,6 +52,6 @@ def reasons(articles: list[news.Article], reading: news.Reading, ticker: str, co
     recent = [a for a in articles if a.published >= since]
     events = [e for e in reading.events if any(a.published >= since for a in e.articles)]
     used = {a.id for e in events for a in e.articles}
-    reports = [a for a in recent if a.id not in used and news.reports_own_move(a.title, ticker, company)]
+    reports = [a for a in recent if a.id not in used and keyword_reader.reports_own_move(a.title, ticker, company)]
     latest = [] if events or reports else recent[:3]
     return {"events": events, "reports": reports, "latest": latest}

@@ -1,46 +1,71 @@
-"""Shared setup for the tests.
+"""Setup every test shares.
 
-Imports the app's modules from the project folder, and keeps every file the
-tests write (the news cache, the track record, settings) in a temporary
-folder, never the project's own.
+Each test gets a fresh, empty data folder, so nothing it saves (settings, the
+track record, the news cache) touches the app's own data/ folder, and nothing
+one test saves leaks into the next. The `market` fixture swaps Wikipedia,
+Yahoo Finance and Claude for the made-up market in fake_market.py, so the
+tests run offline. Only the tests marked live use the internet, and they run
+only when asked for:  pytest -m live
+
+A run that takes longer than three minutes fails, even if every test passed.
 """
 
 import atexit
 import os
 import shutil
-import sys
 import tempfile
-from pathlib import Path
+import time
 
-PROJECT = Path(__file__).resolve().parent.parent
-# Set before news_impact is imported: it reads these once
+STARTED = time.monotonic()
+BUDGET_SECONDS = 3 * 60
+
+# Set before the app's modules are imported, since they read these once
 os.environ["SEV_STOCKS_DATA_DIR"] = tempfile.mkdtemp(prefix="sev-stocks-tests-")
 atexit.register(shutil.rmtree, os.environ["SEV_STOCKS_DATA_DIR"], ignore_errors=True)
 os.environ.pop("SEV_STOCKS_MODEL", None)
-sys.path.insert(0, str(PROJECT))
 
-import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
+import streamlit as st  # noqa: E402
 
-import news_impact as news  # noqa: E402
-import track_record  # noqa: E402
+import fake_market  # noqa: E402
+from stocks import claude_reader, earnings, storage  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
-    """A fresh, empty data folder for each test."""
-    monkeypatch.setattr(news, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(news, "CACHE", tmp_path / "news_cache.json")
-    monkeypatch.setattr(news, "_cache", None)
-    monkeypatch.setattr(track_record, "LOG", tmp_path / "news_log.json")
-    return tmp_path
+    """A fresh, empty data folder for each test, and nothing remembered from
+    the last one: no cached quotes, Claude answers or report dates."""
+    monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(claude_reader, "_cache", None)
+    monkeypatch.setattr(earnings, "_cache", {})
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    yield tmp_path
+    st.cache_data.clear()
+    st.cache_resource.clear()
 
 
-def ny(text: str) -> pd.Timestamp:
-    """A time in New York."""
-    return pd.Timestamp(text, tz="America/New_York")
+@pytest.fixture
+def market(monkeypatch):
+    """The made-up market in place of Wikipedia, Yahoo Finance and Claude."""
+    fake_market.install(monkeypatch)
 
 
-def article(title: str, when: pd.Timestamp | None = None, n: int = 0) -> news.Article:
-    when = when if when is not None else pd.Timestamp("2026-12-18 15:00", tz="UTC")
-    return news.Article(f"a{n}", title, "Test", f"https://example.com/{n}", when.tz_convert("UTC"), ())
+# ---------- the three-minute budget ----------
+
+_took: list[float] = []
+
+
+def pytest_sessionfinish(session):
+    _took.append(time.monotonic() - STARTED)
+    if _took[0] > BUDGET_SECONDS and session.exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter):
+    took = _took[0] if _took else time.monotonic() - STARTED
+    if took > BUDGET_SECONDS:
+        terminalreporter.write_line(f"The tests took {took:.0f} seconds, over the "
+                                    f"{BUDGET_SECONDS // 60}-minute budget.", red=True, bold=True)
+    else:
+        terminalreporter.write_line(f"Took {took:.1f} seconds of the {BUDGET_SECONDS // 60}-minute budget.")

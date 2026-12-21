@@ -1,26 +1,28 @@
-"""The Claude reader, with a fake client: no network, no credentials, no cost."""
+"""stocks/claude_reader.py: reading headlines with Claude, through a fake
+client: no network, no credentials, no cost."""
 
 import json
-import time
 from types import SimpleNamespace as NS
 
 import anthropic
-import httpx2 as httpx           # the HTTP library this SDK version uses
+import httpx2 as httpx           # the HTTP library this version of the anthropic SDK uses
 import pandas as pd
 import pytest
 
-import news_impact as news
+from helpers import FakeClaude, claude_response, status_error
+from stocks import claude_reader
+from stocks.claude_reader import ClaudeUnavailable, ReadError
+from stocks.news import Article
 
 NOW = pd.Timestamp.now(tz="UTC")
 ARTICLES = [
-    news.Article(f"id{i}", title, "Reuters", f"https://example.com/{i}", NOW - pd.Timedelta(hours=i), ("NVDA",))
+    Article(f"id{i}", title, "Reuters", f"https://example.com/{i}", NOW - pd.Timedelta(hours=i), ("NVDA",))
     for i, title in enumerate([
         "Nvidia beats estimates and raises outlook",
         "Nvidia wins $5 billion Pentagon contract",
         "Analyst trims Nvidia price target",
     ])
 ]
-STOCK = {"Ticker": "NVDA", "Company": "Nvidia", "Sector": "Information Technology", "Market Cap": 4.5e12}
 ANSWER = {
     "events": [
         {"title": "Beat and raise", "kind": "earnings", "direction": "up", "severity": 3,
@@ -39,39 +41,17 @@ ANSWER = {
 }
 
 
-def response(text=None, stop="end_turn"):
-    content = [NS(type="thinking", thinking=""),
-               NS(type="text", text=text if text is not None else json.dumps(ANSWER))]
-    usage = NS(input_tokens=900, output_tokens=700, cache_creation_input_tokens=650, cache_read_input_tokens=0)
-    return NS(stop_reason=stop, content=content, usage=usage)
-
-
-class FakeClient:
-    """Stands in for anthropic.Anthropic: returns (or raises) `result` for every request."""
-
-    def __init__(self, result):
-        self.result, self.calls = result, []
-        self.beta = NS(messages=NS(create=self.create))
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        if isinstance(self.result, Exception):
-            raise self.result
-        return self.result
-
-
-def status_error(cls, code, message="nope"):
-    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
-    return cls(message, response=httpx.Response(code, request=request), body=None)
+def response(**changes):
+    return claude_response(ANSWER, **changes)
 
 
 def read(client, articles=ARTICLES, **kwargs):
-    return news.read_with_claude(client, articles, "NVDA", "Nvidia", "Information Technology", 4.5e12, **kwargs)
+    return claude_reader.read_with_claude(client, articles, "NVDA", "Nvidia", "Information Technology",
+                                          4.5e12, **kwargs)
 
 
 def test_parses_the_answer():
-    client = FakeClient(response())
-    r = read(client)
+    r = read(FakeClaude(response()))
     assert [(e.kind, e.direction, e.severity) for e in r.events] == [
         ("earnings", 1, 3), ("contract", 1, 2), ("other", -1, 1)]          # invalid ones dropped
     assert [a.id for a in r.events[0].articles] == ["id0"]                # deduped, unknown numbers dropped
@@ -81,7 +61,7 @@ def test_parses_the_answer():
 
 
 def test_request_shape():
-    client = FakeClient(response())
+    client = FakeClaude(response())
     read(client)
     kw = client.calls[0]
     assert kw["model"] == "claude-opus-5-5" and kw["max_tokens"] == 16000
@@ -96,101 +76,108 @@ def test_request_shape():
 
 @pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-opus-4-8"])
 def test_no_fallbacks_where_unsupported(model):
-    client = FakeClient(response())
+    client = FakeClaude(response())
     read(client, model=model)
     assert "fallbacks" not in client.calls[0] and "betas" not in client.calls[0]
     assert client.calls[0]["model"] == model
 
 
+def test_no_headlines_no_request():
+    client = FakeClaude(response())
+    assert read(client, []).events == [] and not client.calls
+
+
 def test_cost():
     usage = {"input": 900, "output": 700, "cache_write": 650, "cache_read": 1000}
-    assert news.cost(usage) == pytest.approx((900 * 4 + 650 * 4 * 1.25 + 1000 * 4 * 0.1 + 700 * 20) / 1e6)
-    assert news.cost(usage, "claude-haiku-5-5") == pytest.approx(
+    assert claude_reader.cost(usage) == pytest.approx((900 * 4 + 650 * 4 * 1.25 + 1000 * 4 * 0.1 + 700 * 20) / 1e6)
+    assert claude_reader.cost(usage, "claude-haiku-5-5") == pytest.approx(
         (900 * 0.1 + 650 * 0.1 * 1.25 + 1000 * 0.1 * 0.1 + 700 * 0.5) / 1e6)
-    assert news.cost({"input": 5}, "claude-opus-4-8") is None          # price not known
-    assert news.scan_cost_estimate(50) == pytest.approx(50 * 1500 * (4 + 20) / 1e6)
-    assert news.scan_cost_estimate(50, "claude-made-up") is None
+    assert claude_reader.cost({"input": 5}, "claude-opus-4-8") is None          # price not known
+    assert claude_reader.scan_cost_estimate(50) == pytest.approx(50 * 1500 * (4 + 20) / 1e6)
+    assert claude_reader.scan_cost_estimate(50, "claude-made-up") is None
 
 
-def test_cache(data_dir):
-    first = read(FakeClient(response()))
-    assert json.loads(news.CACHE.read_text()) and not news.CACHE.with_suffix(".tmp").exists()
+def test_the_models_offered_have_prices():
+    assert set(claude_reader.MODELS) <= set(claude_reader.PRICES)
+    assert claude_reader.CLAUDE_MODEL == "claude-opus-5-5"
 
-    unused = FakeClient(AssertionError("should not be called"))
+
+def test_answers_are_saved(data_dir):
+    first = read(FakeClaude(response()))
+    assert json.loads((data_dir / claude_reader.CACHE_FILE).read_text())
+    assert [p.name for p in data_dir.iterdir()] == [claude_reader.CACHE_FILE]   # no temporary file left
+
+    unused = FakeClaude(AssertionError("should not be called"))
     again = read(unused)
     assert not unused.calls and again.usage == {}
     assert ([(e.kind, e.severity, [a.id for a in e.articles]) for e in again.events]
             == [(e.kind, e.severity, [a.id for a in e.articles]) for e in first.events])
     assert again.summary == first.summary
 
-    news._cache = None                                     # as if the app restarted
+    claude_reader._cache = None                                # as if the app restarted
     assert len(read(unused).events) == 3 and not unused.calls
 
-    assert read(FakeClient(response()), ARTICLES[:2]).usage["calls"] == 1     # new headlines
-    assert read(FakeClient(response()), model="claude-haiku-5-5").usage["calls"] == 1   # another model
+    assert read(FakeClaude(response()), ARTICLES[:2]).usage["calls"] == 1     # new headlines
+    assert read(FakeClaude(response()), model="claude-haiku-5-5").usage["calls"] == 1   # another model
+
+
+def test_answers_are_kept_for_a_week(data_dir):
+    read(FakeClaude(response()))
+    [key] = claude_reader._cache
+    claude_reader._cache[key]["saved"] -= claude_reader.CACHE_DAYS * 86400 + 1
+    read(FakeClaude(response()), ARTICLES[:2])                 # saving a new answer clears out old ones
+    saved = json.loads((data_dir / claude_reader.CACHE_FILE).read_text())
+    assert len(saved) == 1 and key not in saved
 
 
 @pytest.mark.parametrize("result, error", [
-    (response(stop="refusal"), news.ReadError),
-    (response(stop="max_tokens"), news.ReadError),
-    (response(text="{oops"), news.ReadError),
-    (status_error(anthropic.AuthenticationError, 401), news.ClaudeUnavailable),
-    (status_error(anthropic.PermissionDeniedError, 403), news.ClaudeUnavailable),
-    (status_error(anthropic.NotFoundError, 404), news.ClaudeUnavailable),
-    (status_error(anthropic.BadRequestError, 400, "credit balance is too low"), news.ClaudeUnavailable),
-    (status_error(anthropic.PaymentRequiredError, 402), news.ClaudeUnavailable),
-    (anthropic.CredentialsError("profile file is corrupt"), news.ClaudeUnavailable),
-    (status_error(anthropic.RateLimitError, 429), news.ReadError),
-    (status_error(anthropic.InternalServerError, 500), news.ReadError),
-    (status_error(anthropic.APIStatusError, 529), news.ReadError),
-    (anthropic.APIConnectionError(request=httpx.Request("POST", "https://x")), news.ReadError),
-    (anthropic.RetryableError("odd"), news.ReadError),
+    (response(stop="refusal"), ReadError),
+    (response(stop="max_tokens"), ReadError),
+    (claude_response("{oops"), ReadError),
+    (status_error(anthropic.AuthenticationError, 401), ClaudeUnavailable),
+    (status_error(anthropic.PermissionDeniedError, 403), ClaudeUnavailable),
+    (status_error(anthropic.NotFoundError, 404), ClaudeUnavailable),
+    (status_error(anthropic.BadRequestError, 400, "credit balance is too low"), ClaudeUnavailable),
+    (status_error(anthropic.PaymentRequiredError, 402), ClaudeUnavailable),
+    (anthropic.CredentialsError("profile file is corrupt"), ClaudeUnavailable),
+    (status_error(anthropic.RateLimitError, 429), ReadError),
+    (status_error(anthropic.InternalServerError, 500), ReadError),
+    (status_error(anthropic.APIStatusError, 529), ReadError),
+    (anthropic.APIConnectionError(request=httpx.Request("POST", "https://x")), ReadError),
+    (anthropic.RetryableError("odd"), ReadError),
 ], ids=["refusal", "cut off", "not JSON", "bad key", "no access", "bad model", "no credits (400)",
         "no credits (402)", "sign-in unreadable", "rate limit", "server error", "overloaded",
         "offline", "other SDK error"])
 def test_errors(result, error):
-    with pytest.raises(news.ReadError) as raised:
-        read(FakeClient(result), ARTICLES[1:])
+    with pytest.raises(ReadError) as raised:
+        read(FakeClaude(result), ARTICLES[1:])
     assert type(raised.value) is error and str(raised.value)
 
 
-def test_read_falls_back_to_keywords():
-    r = news.read(ARTICLES[1:], STOCK, FakeClient(response(stop="refusal")))
-    assert r.reader == "keywords" and r.note
-    with pytest.raises(news.ClaudeUnavailable):
-        news.read(ARTICLES[1:], STOCK, FakeClient(status_error(anthropic.AuthenticationError, 401)))
+# claude_client() looks for credentials without sending a request. These
+# tests swap the SDK's client for a stand-in, so they never touch the real
+# sign-in on this computer.
+
+def test_no_client_without_credentials(monkeypatch):
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: NS(api_key=None, auth_token=None, credentials=None))
+    assert claude_reader.claude_client() is None
 
 
-def test_scan_stops_asking_claude_after_a_sign_in_error(monkeypatch):
-    monkeypatch.setattr(news, "fetch_news", lambda ticker, *a, **k: [
-        news.Article(f"{ticker}-1", f"{ticker} beats estimates", "X", "u", NOW, (ticker,))])
-    stocks = [dict(STOCK, Ticker=t, Company=t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE")]
-    client = FakeClient(status_error(anthropic.AuthenticationError, 401))
-    out = list(news.scan(stocks, client, workers=1))
-    assert sorted(t for t, *_ in out) == ["AAA", "BBB", "CCC", "DDD", "EEE"]
-    assert len(client.calls) == 1
-    assert all(r.reader == "keywords" and "sign-in" in r.note and r.events for *_, r in out)
+def test_a_client_with_credentials(monkeypatch):
+    signed_in = NS(api_key=None, auth_token=None, credentials=object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: signed_in)
+    assert claude_reader.claude_client() is signed_in
 
 
-def test_scan_passes_the_model(monkeypatch):
-    monkeypatch.setattr(news, "fetch_news", lambda ticker, *a, **k: ARTICLES)
-    client = FakeClient(response())
-    [(_, _, reading)] = list(news.scan([STOCK], client, "claude-sonnet-5-5"))
-    assert client.calls[0]["model"] == "claude-sonnet-5-5" and reading.model == "claude-sonnet-5-5"
+def test_no_client_when_the_sign_in_cant_be_read(monkeypatch):
+    def unreadable(**kw):
+        raise anthropic.CredentialsError("profile file is corrupt")
+    monkeypatch.setattr(anthropic, "Anthropic", unreadable)
+    assert claude_reader.claude_client() is None
 
 
-def test_scan_survives_a_news_error(monkeypatch):
-    def broken(ticker, *a, **k):
-        raise ConnectionError("offline")
-    monkeypatch.setattr(news, "fetch_news", broken)
-    [(ticker, articles, reading)] = list(news.scan([STOCK], None))
-    assert ticker == "NVDA" and articles == [] and "ConnectionError" in reading.note
-
-
-def test_closing_a_scan_returns_at_once(monkeypatch):
-    monkeypatch.setattr(news, "fetch_news", lambda ticker, *a, **k: (time.sleep(0.2), [])[1])
-    scan = news.scan([dict(STOCK, Ticker=f"T{i}") for i in range(40)], None, workers=4)
-    next(scan)
-    start = time.time()
-    scan.close()
-    assert time.time() - start < 1
+def test_money():
+    assert claude_reader._money(4.5e12) == "$4.50 trillion"
+    assert claude_reader._money(2.3e11) == "$230 billion"
+    assert claude_reader._money(4.2e9) == "$4.2 billion"
+    assert claude_reader._money(float("nan")) == "not known"            # funds have none

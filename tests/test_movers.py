@@ -1,12 +1,12 @@
-"""Unusual moves and the headlines that might explain them."""
+"""stocks/movers.py: unusual moves and the headlines that might explain them."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-import movers
-import news_impact as news
-from conftest import article
+from helpers import article
+from stocks import estimates, movers
+from stocks.news import Event, Reading
 
 DAYS = pd.bdate_range(end="2026-12-18", periods=80)
 _rng = np.random.default_rng(2)
@@ -25,7 +25,7 @@ DATA = pd.DataFrame({
 
 def test_board():
     table = movers.board(DATA, DATA, HIST)
-    sigma = {t: news.typical_move(HIST[t]) for t in _steps}
+    sigma = {t: estimates.typical_move(HIST[t]) for t in _steps}
     row = table.set_index("Ticker")
     for t in _steps:
         assert row.loc[t, "Usual day"] == pytest.approx(sigma[t])
@@ -58,11 +58,11 @@ def test_reasons():
     move = article("Alpha Corp Stock Jumps 6% on Army Deal", fresh, 3)
     chatter = article("Five stocks to watch this week", fresh, 4)
     articles = [move, contract, chatter, stale]
-    reading = news.Reading([news.Event("contract", "contract", 1, 3, "w", [contract]),
-                            news.Event("recall", "operations", -1, 2, "w", [stale])])
+    reading = Reading([Event("contract", "contract", 1, 3, "w", [contract]),
+                       Event("recall", "operations", -1, 2, "w", [stale])])
     why = movers.reasons(articles, reading, "AAA", "Alpha Corp", now)
     assert [e.title for e in why["events"]] == ["contract"]          # the recall is too old
     assert why["reports"] == [move] and why["latest"] == []
 
-    nothing = movers.reasons([chatter, stale], news.Reading([]), "AAA", "Alpha Corp", now)
+    nothing = movers.reasons([chatter, stale], Reading([]), "AAA", "Alpha Corp", now)
     assert nothing == {"events": [], "reports": [], "latest": [chatter]}    # only recent headlines

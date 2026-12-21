@@ -19,12 +19,14 @@ from __future__ import annotations
 import json
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 
-import news_impact as news
+from stocks import estimates, keyword_reader, storage
+from stocks.news import NEW_YORK, Reading
 
-LOG = news.DATA_DIR / "news_log.json"
+LOG = "news_log.json"
 HORIZON = 3            # trading days after the news to measure the move over
 SAME_STORY_DAYS = 5    # the same kind of news for a stock this close together is one story
 MIN_TO_SCALE = 20      # checked estimates needed before the app offers to rescale
@@ -38,23 +40,26 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def log_path() -> Path:
+    """The file the record is kept in."""
+    return storage.path(LOG)
+
+
 def _load() -> list[dict]:
     try:
-        text = LOG.read_text()
+        text = log_path().read_text()
     except OSError:
         return []
     try:
         return list(json.loads(text)["entries"])
     except (ValueError, KeyError, TypeError):
         # Keep a damaged file rather than writing over it
-        LOG.replace(LOG.with_name(f"news_log.broken-{datetime.now():%Y%m%d-%H%M%S}.json"))
+        log_path().replace(storage.path(f"news_log.broken-{datetime.now():%Y%m%d-%H%M%S}.json"))
         return []
 
 
 def _save(entries: list[dict]) -> None:
-    tmp = LOG.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"version": 1, "entries": entries}, indent=1))
-    tmp.replace(LOG)
+    storage.write_text(log_path(), json.dumps({"version": 1, "entries": entries}, indent=1))
 
 
 def entries() -> list[dict]:
@@ -72,7 +77,7 @@ def _same_story(log: list[dict], ticker: str, kind: str, direction: int,
     return None
 
 
-def remember(readings: list[tuple[str, str, news.Reading, news.Outlook]]) -> list[dict]:
+def remember(readings: list[tuple[str, str, Reading, estimates.Outlook]]) -> list[dict]:
     """Save the estimates in these readings, each (ticker, company, reading,
     outlook). Reading the same story again updates its entry instead of adding
     another, until it's been checked. Returns the entries that are new, or that
@@ -86,7 +91,7 @@ def remember(readings: list[tuple[str, str, news.Reading, news.Outlook]]) -> lis
                 if eo.day is None:
                     continue
                 start = eo.day.strftime("%Y-%m-%d")
-                reported = any(news.reports_own_move(a.title, ticker, company) for a in event.articles)
+                reported = any(keyword_reader.reports_own_move(a.title, ticker, company) for a in event.articles)
                 entry = _same_story(log, ticker, event.kind, event.direction, eo.day)
                 if entry is None:
                     entry = {
@@ -96,7 +101,7 @@ def remember(readings: list[tuple[str, str, news.Reading, news.Outlook]]) -> lis
                         "sigma": outlook.sigma, "adjusted": eo.adjusted, "reported": reported,
                         "reader": reading.reader, "model": reading.model, "saved": _now(),
                     }
-                    entry["base"] = event.direction * news.SEVERITY_SIGMAS[event.severity] * outlook.sigma
+                    entry["base"] = event.direction * estimates.SEVERITY_SIGMAS[event.severity] * outlook.sigma
                     log.append(entry)
                     noteworthy.append(entry)
                     changed = True
@@ -111,7 +116,7 @@ def remember(readings: list[tuple[str, str, news.Reading, news.Outlook]]) -> lis
                 }
                 if event.severity >= entry["severity"]:
                     update["title"] = event.title
-                update["base"] = (entry["direction"] * news.SEVERITY_SIGMAS[update["severity"]]
+                update["base"] = (entry["direction"] * estimates.SEVERITY_SIGMAS[update["severity"]]
                                   * entry["sigma"])
                 if any(entry.get(k) != v for k, v in update.items()):
                     if update["severity"] >= MAJOR > entry["severity"]:
@@ -127,7 +132,7 @@ def check(hist: pd.DataFrame, caps: pd.Series, now: pd.Timestamp | None = None) 
     """Measure the actual move for each entry whose three trading days have
     passed, using daily closes (`hist`) and the top 50's market caps (`caps`)
     for the market's move. Returns every entry."""
-    now = now if now is not None else pd.Timestamp.now(tz=news.NEW_YORK)
+    now = now if now is not None else pd.Timestamp.now(tz=NEW_YORK)
     with _lock:
         log = _load()
         changed = False
@@ -135,7 +140,7 @@ def check(hist: pd.DataFrame, caps: pd.Series, now: pd.Timestamp | None = None) 
             if "checked" in entry:
                 continue
             start = pd.Timestamp(entry["start"])
-            closes = hist[entry["ticker"]].dropna() if entry["ticker"] in hist else pd.Series(dtype=float)
+            closes = estimates.closes_of(hist, entry["ticker"])
             if start not in closes.index:
                 if now.tz_localize(None) - start > pd.Timedelta(days=GIVE_UP_DAYS):
                     entry.update(checked=_now(), actual=None)   # its prices never showed up
@@ -145,9 +150,9 @@ def check(hist: pd.DataFrame, caps: pd.Series, now: pd.Timestamp | None = None) 
             if i + HORIZON >= len(closes):
                 continue
             end = closes.index[i + HORIZON]
-            if end.tz_localize(news.NEW_YORK) + pd.Timedelta(hours=16) > now:
+            if end.tz_localize(NEW_YORK) + pd.Timedelta(hours=16) > now:
                 continue                           # that day hasn't closed yet
-            actual = news.move_between(hist, caps, entry["ticker"], start, end, entry["adjusted"])
+            actual = estimates.move_between(hist, caps, entry["ticker"], start, end, entry["adjusted"])
             entry.update(end=end.strftime("%Y-%m-%d"), actual=actual, checked=_now())
             changed = True
         if changed:

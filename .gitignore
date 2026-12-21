@@ -2,10 +2,6 @@
 __pycache__/
 .pytest_cache/
 .DS_Store
-# Data the app saves next to itself (or in $SEV_STOCKS_DATA_DIR)
-last_good.csv
-news_cache.json
-news_log.json
-news_log.broken-*.json
-settings.json
-*.tmp
+# What the app saves between runs: settings, the news log and caches
+# (or in $SEV_STOCKS_DATA_DIR, if that's set)
+data/

@@ -17,7 +17,8 @@ from datetime import time as clock
 import pandas as pd
 import yfinance as yf
 
-NEW_YORK = "America/New_York"
+from stocks.news import NEW_YORK
+
 KEEP_HOURS = 12        # report dates rarely change
 RETRY_MINUTES = 10     # after a failed lookup
 

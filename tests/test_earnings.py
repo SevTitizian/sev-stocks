@@ -1,10 +1,10 @@
-"""Earnings report dates and report-day moves, on made-up dates and closes."""
+"""stocks/earnings.py: report dates and report-day moves, on made-up dates and closes."""
 
 import pandas as pd
 import pytest
 
-import earnings
-from conftest import ny
+from helpers import ny
+from stocks import earnings
 
 DAYS = pd.bdate_range("2026-09-01", "2026-12-18")
 CLOSES = pd.Series(100.0, index=DAYS)

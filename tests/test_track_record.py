@@ -1,5 +1,5 @@
-"""The track record: saving estimates, checking them three sessions later, and
-the scorecard that comes out of it."""
+"""stocks/track_record.py: saving estimates, checking them three sessions
+later, and the scorecard that comes out of it."""
 
 import json
 
@@ -7,9 +7,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import news_impact as news
-import track_record as tr
-from conftest import article, ny
+from helpers import article, ny
+from stocks import estimates
+from stocks import track_record as tr
+from stocks.news import Event, Reading
 
 DAYS = pd.bdate_range(end="2026-12-18", periods=60)
 _rng = np.random.default_rng(1)
@@ -22,9 +23,9 @@ PRICES = HIST.iloc[-1]
 def estimate(title="Alpha wins $2 billion Army contract", when="2026-12-14 18:00", kind="contract",
              direction=1, severity=3, ticker="AAA", reader="keywords", model=""):
     """(ticker, company, reading, outlook) for one event, as the app saves them."""
-    event = news.Event(title, kind, direction, severity, "why", [article(title, ny(when))])
-    reading = news.Reading([event], reader=reader, model=model)
-    return ticker, "Alpha Corp", reading, news.outlook(reading, ticker, HIST, PRICES, CAPS, "Alpha Corp")
+    event = Event(title, kind, direction, severity, "why", [article(title, ny(when))])
+    reading = Reading([event], reader=reader, model=model)
+    return ticker, "Alpha Corp", reading, estimates.outlook(reading, ticker, HIST, PRICES, CAPS, "Alpha Corp")
 
 
 def test_remember_saves_a_new_estimate():
@@ -34,7 +35,7 @@ def test_remember_saves_a_new_estimate():
     assert new == [entry]
     assert entry["start"] == "2026-12-14" and entry["kind"] == "contract" and entry["direction"] == 1
     assert entry["sigma"] == pytest.approx(outlook.sigma)
-    assert entry["base"] == pytest.approx(news.SEVERITY_SIGMAS[3] * outlook.sigma)
+    assert entry["base"] == pytest.approx(estimates.SEVERITY_SIGMAS[3] * outlook.sigma)
     assert entry["adjusted"] and not entry["reported"]
     assert entry["reader"] == "claude" and entry["model"] == "claude-opus-5-5"
     assert entry["link"] == reading.events[0].articles[0].link and "checked" not in entry
@@ -49,7 +50,7 @@ def test_the_same_story_updates_its_entry():
     assert crossed == [entry]                                  # it just became major news
     assert entry["severity"] == 4 and entry["start"] == "2026-12-10"
     assert entry["title"] == "Alpha lands $9 billion Pentagon deal"
-    assert entry["base"] == pytest.approx(news.SEVERITY_SIGMAS[4] * entry["sigma"])
+    assert entry["base"] == pytest.approx(estimates.SEVERITY_SIGMAS[4] * entry["sigma"])
     assert tr.remember([estimate(severity=4, when="2026-12-10 18:00")]) == []   # nothing new
 
 
@@ -87,16 +88,16 @@ def test_check_waits_three_sessions():
     assert "checked" not in tr.check(HIST, CAPS, now=ny("2026-12-17 15:59"))[0]   # still trading
     [entry] = tr.check(HIST, CAPS, now=ny("2026-12-17 16:01"))
     assert entry["start"] == "2026-12-14" and entry["end"] == "2026-12-17"
-    assert entry["actual"] == pytest.approx(news.move_between(HIST, CAPS, "AAA", pd.Timestamp("2026-12-14"),
-                                                              pd.Timestamp("2026-12-17")))
+    assert entry["actual"] == pytest.approx(estimates.move_between(HIST, CAPS, "AAA", pd.Timestamp("2026-12-14"),
+                                                                   pd.Timestamp("2026-12-17")))
 
 
 def test_market_wide_news_is_checked_with_the_market_move_in():
     tr.remember([estimate(kind="macro", title="Tariffs on chips eased")])
     [entry] = tr.check(HIST, CAPS, now=ny("2026-12-21 12:00"))
     assert not entry["adjusted"]
-    assert entry["actual"] == pytest.approx(news.move_between(HIST, CAPS, "AAA", pd.Timestamp("2026-12-14"),
-                                                              pd.Timestamp("2026-12-17"), adjust=False))
+    assert entry["actual"] == pytest.approx(estimates.move_between(HIST, CAPS, "AAA", pd.Timestamp("2026-12-14"),
+                                                                   pd.Timestamp("2026-12-17"), adjust=False))
 
 
 def test_checked_entries_are_frozen():
@@ -148,13 +149,13 @@ def test_scale_factor():
 
 
 def test_a_damaged_log_is_kept_aside(data_dir):
-    tr.LOG.write_text("{not json")
+    tr.log_path().write_text("{not json")
     assert tr.entries() == []
     assert [p.name.startswith("news_log.broken-") for p in data_dir.iterdir()] == [True]
 
 
 def test_the_log_is_written_whole(data_dir):
     tr.remember([estimate()])
-    saved = json.loads(tr.LOG.read_text())
+    saved = json.loads(tr.log_path().read_text())
     assert saved["version"] == 1 and len(saved["entries"]) == 1
-    assert not tr.LOG.with_suffix(".tmp").exists()
+    assert [p.name for p in data_dir.iterdir()] == ["news_log.json"]      # no temporary file left

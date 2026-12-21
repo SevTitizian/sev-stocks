@@ -100,8 +100,8 @@ Your choice is remembered. To start with a different model:
 
     SEV_STOCKS_MODEL=claude-haiku-5-5 ./run.sh
 
-Answers are saved in `news_cache.json` for a week, so stocks whose headlines
-haven't changed cost nothing to scan again.
+Answers are saved in `data/news_cache.json` for a week, so stocks whose
+headlines haven't changed cost nothing to scan again.
 
 Requests to Opus and Sonnet use Anthropic's server-side fallback: if a safety
 check declines a request, the API retries it on another Claude model instead
@@ -136,29 +136,6 @@ Once 20 estimates have been checked, the tab offers to scale every estimate to
 match the record. If stocks have moved half as far as estimated, estimates are
 halved. The record itself keeps the unscaled estimates.
 
-## Files it saves
-
-Next to the app (or in the folder `SEV_STOCKS_DATA_DIR` names):
-
-- `settings.json`: the watchlist, the Claude model, and whether to scale estimates.
-- `news_log.json`: the track record.
-- `news_cache.json`: Claude's answers, kept a week.
-- `last_good.csv`: the last market data that loaded, shown if Yahoo doesn't respond.
-
-Git ignores all four.
-
-## Tests
-
-After `./run.sh` has created the virtual environment:
-
-    .venv/bin/pip install -r requirements-dev.txt
-    .venv/bin/pytest
-
-The tests run on made-up data, with no internet and no Claude account. To also
-run the app once on real market data:
-
-    .venv/bin/pytest -m live
-
 ## Data
 
 - Members: Wikipedia's "List of S&P 500 companies" table.
@@ -169,3 +146,73 @@ run the app once on real market data:
 Prices and the ranking come from one Yahoo screener request (the 250 largest
 US stocks), matched against the S&P 500 list. If Yahoo doesn't respond, the
 app shows the last successful result and says when it's from.
+
+## Files it saves
+
+In the `data/` folder next to the app, which it creates on the first run (or in
+the folder `SEV_STOCKS_DATA_DIR` names):
+
+- `settings.json`: the watchlist, the Claude model, and whether to scale estimates.
+- `news_log.json`: the track record.
+- `news_cache.json`: Claude's answers, kept a week.
+- `last_good.csv`: the last market data that loaded, shown if Yahoo doesn't respond.
+
+Git ignores the folder.
+
+## How it's organized
+
+    app.py                the page: sidebar, summary row, and the tabs
+    tabs/                 one file per tab, each with a show() that draws it
+      rankings.py         Rankings
+      sector_map.py       Sector map
+      stock_detail.py     Stock detail
+      news_impact.py      News impact
+      why_its_moving.py   Why it's moving
+      earnings.py         Earnings
+      track_record.py     Track record
+      news_scan.py        reading the news while the page is open, and the alerts
+      shared.py           colors and formatting the tabs share
+    stocks/               getting the data and doing the math; nothing here draws the page
+      market_data.py      the top 50, the watchlist and their prices
+      news.py             headlines from Yahoo Finance
+      keyword_reader.py   reading headlines with keyword rules
+      claude_reader.py    reading headlines with Claude
+      reader.py           picking a reader, and reading many stocks at once
+      estimates.py        expected moves, and how far a stock has moved since the news
+      earnings.py         report dates and report-day moves
+      movers.py           stocks moving more than usual today
+      track_record.py     saving estimates and checking them three trading days later
+      storage.py          where files are saved, and the settings
+    tests/                the tests (see below)
+    data/                 what the app saves between runs
+    run.sh                starts the app
+    requirements.txt      what the app needs (requirements-dev.txt adds pytest)
+    pytest.ini            test settings
+
+## Tests
+
+After `./run.sh` has created the virtual environment:
+
+    .venv/bin/pip install -r requirements-dev.txt
+    .venv/bin/pytest
+
+The tests run offline. A made-up market stands in for Wikipedia and Yahoo
+Finance (the S&P list, quotes, prices, headlines and earnings dates), and a
+fake client stands in for Claude, so they need no internet, no Claude account
+and no money. They take about 15 seconds. A run fails if it takes longer than
+3 minutes, even when every test passes.
+
+Each test file covers one file of the app:
+
+- `test_<name>.py` covers `stocks/<name>.py`, such as `test_estimates.py`.
+- `test_tab_<name>.py` covers the tab in `tabs/<name>.py`, running the whole
+  app with that tab open.
+- `test_shared.py` covers `tabs/shared.py`. `test_app.py` covers `app.py`: the
+  summary row, the sidebar, and what happens when Yahoo doesn't respond.
+- `fake_market.py` is the made-up market, `helpers.py` holds what the tests
+  share, and `conftest.py` gives every test its own empty data folder.
+
+To also check the app against real market data (about 15 seconds; it never
+uses Claude):
+
+    .venv/bin/pytest -m live
