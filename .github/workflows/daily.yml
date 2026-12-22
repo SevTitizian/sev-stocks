@@ -1,0 +1,41 @@
+name: Daily news check
+
+# After each weekday's close: read the news for the top 50 with the free
+# keyword rules, save the estimates to the track record and check the ones
+# whose three trading days have passed. 21:40 UTC is 4:40 or 5:40 pm in New
+# York, depending on daylight saving time.
+on:
+  schedule:
+    - cron: "40 21 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-news-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SEV_STOCKS_DATABASE_URL: ${{ secrets.SEV_STOCKS_DATABASE_URL }}
+    steps:
+      - name: Skip without a database
+        if: env.SEV_STOCKS_DATABASE_URL == ''
+        run: echo "::warning::Add the SEV_STOCKS_DATABASE_URL secret to keep the track record. Skipping."
+      - uses: actions/checkout@v4
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+      - uses: actions/setup-python@v5
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+        run: pip install -r requirements.txt
+      - name: Read the news and check old estimates
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+        run: python -m stocks.daily

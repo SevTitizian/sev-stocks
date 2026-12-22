@@ -8,7 +8,7 @@ import streamlit as st
 
 from stocks import earnings, estimates, news
 from stocks.market_data import Market
-from tabs.shared import how_it_works
+from tabs.shared import fmt_pct, how_it_works, ny_day
 
 
 def show(view: pd.DataFrame, market: Market) -> None:
@@ -21,11 +21,14 @@ def show(view: pd.DataFrame, market: Market) -> None:
         dates = earnings.report_dates(list(view["Ticker"]))
     now = pd.Timestamp.now(tz=news.NEW_YORK)
     until = now + pd.Timedelta(days={"2 weeks": 14, "1 month": 31, "3 months": 92}[span])
-    rows = []
+    rows, later = [], []
     for _, stock in view.iterrows():
         ticker = stock["Ticker"]
         when = earnings.next_report(dates.get(ticker), now)
-        if when is None or when > until:
+        if when is None:
+            continue
+        if when > until:
+            later.append((when, ticker))
             continue
         closes = estimates.closes_of(market.hist, ticker)
         moves = earnings.report_moves(dates[ticker], closes, now)
@@ -33,13 +36,14 @@ def show(view: pd.DataFrame, market: Market) -> None:
             "Date": when.date(), "When": earnings.timing(when), "Ticker": ticker,
             "Company": stock["Company"], "Days away": (when.normalize() - now.normalize()).days,
             "Typical move": earnings.typical_report_move(moves),
-            "Last reports": "   ".join(f"{m:+.1f}%" for _, m in moves),
+            "Last reports": "   ".join(fmt_pct(m, 1) for _, m in moves),
             "EPS estimate": dates[ticker].loc[when].get("EPS Estimate"),
         })
     unknown = [t for t, sector in zip(view["Ticker"], view["Sector"])     # funds don't report
                if sector != "Fund" and (dates.get(t) is None or dates[t].empty)]
     if not rows:
-        st.caption(f"No reports in the next {span}.")
+        soonest = ", ".join(f"{t} {ny_day(w)}" for w, t in sorted(later)[:5])
+        st.caption(f"No reports in the next {span}." + (f" The next ones: {soonest}." if soonest else ""))
     else:
         table = pd.DataFrame(rows).sort_values(["Date", "Ticker"], ignore_index=True)
         biggest = float(table["Typical move"].max()) if table["Typical move"].notna().any() else 10.0

@@ -19,6 +19,10 @@ HIST = pd.DataFrame({t: 100 * np.cumprod(1 + _rng.normal(0, 0.015, len(DAYS))) f
 CAPS = pd.Series({"AAA": 2e12, "BBB": 1e12, "CCC": 1e12})
 PRICES = HIST.iloc[-1]
 
+# Every test here runs on the JSON file and on Postgres (see conftest.py)
+pytestmark = pytest.mark.usefixtures("backend")
+file_only = pytest.mark.parametrize("backend", ["file"], indirect=True)
+
 
 def estimate(title="Alpha wins $2 billion Army contract", when="2026-12-14 18:00", kind="contract",
              direction=1, severity=3, ticker="AAA", reader="keywords", model=""):
@@ -166,12 +170,14 @@ def test_a_kind_that_moves_the_wrong_way_is_scaled_down():
     assert tr.scale_factors(log[:20] + log[20:30])["scandal"] < tr.scale_factor(log[:20])
 
 
+@file_only
 def test_a_damaged_log_is_kept_aside(data_dir):
     tr.log_path().write_text("{not json")
     assert tr.entries() == []
     assert [p.name.startswith("news_log.broken-") for p in data_dir.iterdir()] == [True]
 
 
+@file_only
 def test_the_log_is_written_whole(data_dir):
     tr.remember([estimate()])
     saved = json.loads(tr.log_path().read_text())

@@ -57,3 +57,19 @@ def test_no_map_for_funds_alone(market):
     app.run()
     assert treemap(app) is None
     assert any("no map" in c.value for c in at.caption)
+
+
+def test_each_sector_today(market):
+    app = App()
+    app.run()
+    bars = next(c for c in app.charts() if c["data"][0]["type"] == "bar"
+                and "weighted by market cap" in c["data"][0]["hovertemplate"])["data"][0]
+    assert sorted(bars["y"]) == sorted(fake_market.SECTORS)
+    moves = values(bars["x"])
+    assert moves == sorted(moves)                       # biggest gain at the top (plotted last)
+    tech = [t for t in fake_market.TOP_50 if fake_market.SECTOR[t] == "Information Technology"]
+    caps = {t: fake_market.QUOTES[t]["marketCap"] for t in tech}
+    day = {t: (fake_market.QUOTES[t]["regularMarketPrice"] / fake_market.QUOTES[t]["regularMarketPreviousClose"] - 1)
+           * 100 for t in tech}
+    expected = sum(day[t] * caps[t] for t in tech) / sum(caps.values())
+    assert moves[bars["y"].index("Information Technology")] == pytest.approx(expected)

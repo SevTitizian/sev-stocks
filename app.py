@@ -20,7 +20,7 @@ import pandas as pd
 import streamlit as st
 
 import tabs
-from stocks import market_data, storage, track_record
+from stocks import market_data, market_hours, storage, track_record
 from tabs import news_scan
 from tabs.shared import demo, fmt_cap, fmt_pct, fmt_price, is_dark, market_status, ny_now, palette, tone
 
@@ -75,8 +75,11 @@ def header(view: pd.DataFrame, dark: bool) -> None:
     """The name on the left, whether the market is open on the right, and a thin
     strip of today's numbers underneath."""
     colors = palette(dark)
-    status = market_status(pd.Timestamp.now(tz="UTC"))
+    now = pd.Timestamp.now(tz="UTC")
+    status = market_status(now)
     updated = f"{ny_now():%I:%M %p} ET".lstrip("0")
+    soon = market_hours.countdown(now)       # says when an early close is, so the status needn't
+    status = status.replace(" · closes 1 PM", "")
     cells = "".join(
         f'<div title="{escape(tip)}"><span>{escape(label)}</span>'
         f'<b style="color:{tone(move, colors) if move is not None else colors["ink"]}">'
@@ -86,7 +89,7 @@ def header(view: pd.DataFrame, dark: bool) -> None:
 <div class="sev-head">
   <div class="sev-name">Sev Stocks<span>the 50 biggest S&amp;P 500 companies</span></div>
   <div class="sev-clock"><i class="{'open' if status.startswith('Market open') else 'closed'}"></i>
-    {status} · updated {updated}</div>
+    {status} · {soon} · updated {updated}</div>
 </div>
 <div class="sev-strip">{cells}</div>""")
 
@@ -142,7 +145,10 @@ def dashboard():
     dark = is_dark()
     scale = 1.0
     if storage.load_settings().get("use_track_record"):
-        scale = track_record.scale_factors(track_record.entries()) or 1.0
+        try:
+            scale = track_record.scale_factors(track_record.entries()) or 1.0
+        except OSError:
+            pass                    # the record can't be read right now: estimates unscaled
     market = market_data.Market(data, hist, scale)
     header(view, dark)
 
@@ -155,7 +161,7 @@ def dashboard():
     with map_tab:
         tabs.sector_map.show(view, showing, dark)
     with detail_tab:
-        tabs.stock_detail.show(view, data, hist, dark)
+        tabs.stock_detail.show(view, market, dark, full=detail_tab.open)
     with news_tab:
         if news_tab.open:
             tabs.news_impact.show(view, market, dark)

@@ -66,3 +66,12 @@ def test_palette():
     assert (light["up"], light["down"], light["mid"]) == (shared.UP, shared.DOWN, shared.MID_LIGHT)
     assert (dark["up"], dark["down"], dark["mid"]) == (shared.UP_DARK, shared.DOWN_DARK, shared.MID_DARK)
     assert (light["surface"], dark["surface"]) == (shared.SURFACE_LIGHT, shared.SURFACE_DARK)
+
+
+def test_signed_tables():
+    table = pd.DataFrame({"Move": [1.234, -0.5, float("nan")], "Times": [2.0, -1.5, 1.0], "Name": ["a", "b", "c"]})
+    page = shared.signed(table, {"Move": 1}, dark=False, colored=("Move",),
+                         other={"Times": lambda v: f"{abs(v):.1f}×"}).to_html()
+    for text in ["+1.2%", "−0.5%", "—", "2.0×", "1.5×", ">a<"]:
+        assert text in page
+    assert f"color: {shared.UP_TEXT}" in page and f"color: {shared.DOWN_TEXT}" in page

@@ -42,3 +42,18 @@ def test_stocks_without_dates_are_named(market, monkeypatch):
     app = App()
     app.run(EARNINGS)
     assert "Yahoo has no report dates for BELA." in app.text()
+
+
+def test_the_next_reports_when_none_are_close(market, monkeypatch):
+    real = fake_market.report_dates
+
+    def later(ticker):                                  # every report moved two months out
+        ok, dates = real(ticker)
+        if not dates.empty:
+            dates.index = dates.index + pd.Timedelta(days=60)
+        return ok, dates
+    monkeypatch.setattr(earnings, "_fetch", later)
+    app = App()
+    at = app.run(EARNINGS)
+    [note] = [c.value for c in at.caption if c.value.startswith("No reports")]
+    assert note.startswith("No reports in the next 2 weeks. The next ones: ARKA ")

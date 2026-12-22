@@ -10,6 +10,7 @@ are kept in Streamlit's cache, so a rerun of the page doesn't ask again.
 from __future__ import annotations
 
 import io
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -48,7 +49,16 @@ def load_constituents() -> pd.DataFrame:
     )[["Ticker", "Company", "Sector"]]
     # Yahoo uses BRK-B where Wikipedia uses BRK.B
     table["Ticker"] = table["Ticker"].str.replace(".", "-", regex=False)
+    table["Company"] = table["Company"].map(tidy_name)
     return table
+
+
+def tidy_name(name: str) -> str:
+    """Wikipedia files some names the way an index would: "Home Depot (The)",
+    "Lilly (Eli)" and "Schwab (Charles) Corp" read better as "Home Depot",
+    "Eli Lilly" and "Charles Schwab Corp"."""
+    name = re.sub(r"\s*\(The\)$", "", name)
+    return re.sub(r"^(\w+) \(([A-Z][\w.]*)\)", r"\2 \1", name)
 
 
 @st.cache_data(ttl=60, show_spinner=False)

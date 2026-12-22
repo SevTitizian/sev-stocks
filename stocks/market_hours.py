@@ -89,3 +89,33 @@ def status(now: pd.Timestamp) -> str:
     if close is None or not OPEN <= now.time() < close:
         return "Market closed"
     return "Market open · closes 1 PM" if close == EARLY_CLOSE else "Market open"
+
+
+def _span(gap: pd.Timedelta) -> str:
+    """'2h 14m', or '45 min' under an hour."""
+    minutes = max(1, int(gap.total_seconds() // 60))
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60}h {minutes % 60:02d}m"
+
+
+def next_open(now: pd.Timestamp) -> pd.Timestamp:
+    """When the market next opens after `now`."""
+    now = now.tz_convert(NEW_YORK)
+    day = now.date()
+    for _ in range(14):                     # the longest break is a long weekend
+        if closes_at(day) is not None and (day > now.date() or now.time() < OPEN):
+            return pd.Timestamp.combine(day, OPEN).tz_localize(NEW_YORK)
+        day += timedelta(days=1)
+    raise ValueError("no trading day in the next two weeks")
+
+
+def countdown(now: pd.Timestamp) -> str:
+    """'closes in 2h 14m' while it's open; 'opens in 45 min', or 'opens Mon
+    9:30 AM' when that's more than 12 hours off, while it's closed."""
+    now = now.tz_convert(NEW_YORK)
+    close = closes_at(now.date())
+    if close is not None and OPEN <= now.time() < close:
+        return f"closes in {_span(close_time(now.date()) - now)}"
+    opens = next_open(now)
+    if opens - now <= pd.Timedelta(hours=12):
+        return f"opens in {_span(opens - now)}"
+    return f"opens {opens:%a} 9:30 AM"

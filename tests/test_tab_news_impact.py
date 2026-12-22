@@ -30,7 +30,8 @@ def test_keyword_matching_reads_the_news_by_itself(market):
     with_news = impact.dropna(subset=["Expected"])
     assert set(with_news["Ticker"]) == {"ARKA", "BELA", "CORA"}
     assert list(impact["Ticker"][:3]) == list(with_news.sort_values("Expected", key=abs, ascending=False)["Ticker"])
-    bars = {t["name"]: set(t["y"]) for c in app.charts() for t in c["data"] if t["type"] == "bar"}
+    bars = {t["name"]: set(t["y"]) for c in app.charts() for t in c["data"]
+            if t["type"] == "bar" and t["name"].startswith("Expected")}
     assert bars == {"Expected rise": {"ARKA"}, "Expected drop": {"BELA", "CORA"}}
     toasts = [t.value for t in at.toast]
     assert toasts and all("BELA" in t for t in toasts)                 # the major story pops up

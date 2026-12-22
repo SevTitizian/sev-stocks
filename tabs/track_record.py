@@ -12,7 +12,7 @@ import streamlit as st
 from stocks import claude_reader, market_data, news, storage, track_record
 from stocks.market_data import Market
 from tabs.news_scan import keep_news_fresh
-from tabs.shared import count_of, how_it_works, palette
+from tabs.shared import count_of, fmt_pct, how_it_works, ny_now, palette, signed
 
 
 def reader_label(entry: dict) -> str:
@@ -60,9 +60,15 @@ def show(market: Market, dark: bool) -> None:
                  "before the news, after taking out the rest of the top 50's move (left in for "
                  "market-wide news). Stories whose headlines already report the move aren't "
                  "counted, since the headline gives the answer away.")
-    log = track_record.entries()
+    try:
+        log = track_record.entries()
+    except OSError as e:
+        st.error(f"Couldn't load the track record from {track_record.where()}. Try again in a "
+                 "minute.", icon=":material/cloud_off:")
+        st.caption(str(e))
+        return
     hist = market.hist
-    gone = sorted({e["ticker"] for e in log if "checked" not in e and e["ticker"] not in hist})
+    gone = track_record.waiting_for(log, hist)
     if gone:                                 # stocks that have left the top 50 or the watchlist
         try:
             hist = hist.join(market_data.price_history(tuple(gone)), how="outer")
@@ -87,7 +93,7 @@ def show(market: Market, dark: bool) -> None:
                        "A coin flip would get about half.")
         m3.metric("Average estimate", f"±{card['estimated']:.1f}%",
                   help="The average size of the estimated moves")
-        m4.metric("Average real move", f"{card['actual']:+.1f}%",
+        m4.metric("Average real move", fmt_pct(card["actual"], 1),
                   help="The average move in the direction the estimates pointed. Negative "
                        "means the stocks went the other way.")
         if card["scale"] is not None:
@@ -105,12 +111,12 @@ def show(market: Market, dark: bool) -> None:
         config = {
             "Right direction": st.column_config.NumberColumn(format="%.0f%%"),
             "Estimated move": st.column_config.NumberColumn(format="±%.1f%%"),
-            "Actual move the expected way": st.column_config.NumberColumn(format="%+.1f%%"),
         }
+        mine = {"Actual move the expected way": 1}
         st.markdown("**By severity**")
         st.caption("If the actual moves run smaller or bigger than the estimates at some "
                    "level, the scale for that level is off.")
-        st.dataframe(levels, width="stretch", column_config=config)
+        st.dataframe(signed(levels, mine, dark), width="stretch", column_config=config)
         factors = track_record.scale_factors(log)
         kinds = track_record.by(log, "kind")
         kinds["Right direction"] *= 100
@@ -120,11 +126,11 @@ def show(market: Market, dark: bool) -> None:
         st.markdown("**By kind of news**")
         st.caption("Once the estimates can be scaled, each kind of news gets its own scale. A "
                    "kind with only a few checked estimates stays close to the overall scale.")
-        st.dataframe(kinds.sort_values("Checked", ascending=False), width="stretch",
+        st.dataframe(signed(kinds.sort_values("Checked", ascending=False), mine, dark), width="stretch",
                      column_config=config | {"Scale": st.column_config.NumberColumn(format="%.2f×")})
         if len(readers) > 1:
             st.markdown("**By reader**")
-            st.dataframe(readers, width="stretch", column_config=config)
+            st.dataframe(signed(readers, mine, dark), width="stretch", column_config=config)
 
         factor = factors["*"] if factors else None
         if factor:
@@ -148,16 +154,15 @@ def show(market: Market, dark: bool) -> None:
                             "Wrong direction", axis=1)
         st.markdown("**Checked estimates**")
         st.dataframe(
-            pd.DataFrame({"From": pd.to_datetime(done["start"]), "To": pd.to_datetime(done["end"]),
-                          "Ticker": done["ticker"], "Event": done["title"],
-                          "Kind": done["kind"].map(news.KINDS), "Severity": done["severity"],
-                          "Estimate": done["base"], "Actual": done["actual"], "Result": result}),
+            signed(pd.DataFrame({"From": pd.to_datetime(done["start"]), "To": pd.to_datetime(done["end"]),
+                                 "Ticker": done["ticker"], "Event": done["title"],
+                                 "Kind": done["kind"].map(news.KINDS), "Severity": done["severity"],
+                                 "Estimate": done["base"], "Actual": done["actual"], "Result": result}),
+                   {"Estimate": 1, "Actual": 1}, dark, colored=("Actual",)),
             hide_index=True, width="stretch",
             column_config={
                 "From": st.column_config.DateColumn(format="MMM D", help="The close before the news"),
                 "To": st.column_config.DateColumn(format="MMM D", help="Three trading days later"),
-                "Estimate": st.column_config.NumberColumn(format="%+.1f%%"),
-                "Actual": st.column_config.NumberColumn(format="%+.1f%%"),
                 "Event": st.column_config.TextColumn(width="large"),
                 "Severity": st.column_config.NumberColumn(width="small"),
             },
@@ -167,16 +172,31 @@ def show(market: Market, dark: bool) -> None:
         with st.expander(f"Waiting to be checked ({len(waiting)})", expanded=card is None):
             waiting = waiting.sort_values(["start", "ticker"], ascending=[False, True])
             st.dataframe(
-                pd.DataFrame({"From": pd.to_datetime(waiting["start"]), "Ticker": waiting["ticker"],
-                              "Event": waiting["title"], "Estimate": waiting["base"],
-                              "Checked after": pd.to_datetime(waiting["start"])
-                              + pd.offsets.BDay(track_record.HORIZON)}),
+                signed(pd.DataFrame({"From": pd.to_datetime(waiting["start"]), "Ticker": waiting["ticker"],
+                                     "Event": waiting["title"], "Estimate": waiting["base"],
+                                     "Checked after": pd.to_datetime(waiting["start"])
+                                     + pd.offsets.BDay(track_record.HORIZON)}),
+                       {"Estimate": 1}),
                 hide_index=True, width="stretch",
                 column_config={
                     "From": st.column_config.DateColumn(format="MMM D", help="The close before the news"),
                     "Checked after": st.column_config.DateColumn(
                         format="MMM D", help="About three trading days later (holidays push it back)"),
-                    "Estimate": st.column_config.NumberColumn(format="%+.1f%%"),
                     "Event": st.column_config.TextColumn(width="large"),
                 },
             )
+
+    if log:
+        st.download_button("Download the record as CSV", record_csv(log),
+                           file_name=f"sev-stocks-track-record-{ny_now():%Y-%m-%d}.csv", mime="text/csv",
+                           icon=":material/download:")
+        st.caption(f"{count_of(len(log), 'estimate')} saved in {track_record.where()}.")
+
+
+def record_csv(log: list[dict]) -> bytes:
+    """Every saved estimate, one a row, oldest first."""
+    columns = ["start", "end", "ticker", "company", "kind", "direction", "severity", "title", "base",
+               "actual", "reported", "reader", "model", "link", "saved", "checked"]
+    table = pd.DataFrame(log).reindex(columns=columns).rename(columns={
+        "start": "from", "end": "to", "base": "estimate %", "actual": "actual %"})
+    return table.to_csv(index=False).encode()

@@ -62,3 +62,18 @@ def test_status(when, status):
 def test_close_time():
     assert mh.close_time(date(2026, 12, 24)) == at("2026-12-24 13:00")
     assert mh.close_time(date(2026, 12, 23)) == at("2026-12-23 16:00")
+
+
+@pytest.mark.parametrize("when, says", [
+    ("2026-12-21 13:46", "closes in 2h 14m"),                 # a Monday afternoon
+    ("2026-12-21 15:15", "closes in 45 min"),
+    ("2026-12-24 12:30", "closes in 30 min"),                 # Christmas Eve closes at 1
+    ("2026-12-21 08:45", "opens in 45 min"),
+    ("2026-12-21 22:00", "opens in 11h 30m"),
+    ("2026-12-21 17:00", "opens Tue 9:30 AM"),                # more than 12 hours off
+    ("2026-12-24 14:00", "opens Mon 9:30 AM"),                # over Christmas and the weekend
+    ("2026-12-19 12:00", "opens Mon 9:30 AM"),                # a Saturday
+])
+def test_countdown(when, says):
+    assert mh.countdown(at(when)) == says
+    assert mh.countdown(at(when).tz_convert("UTC")) == says

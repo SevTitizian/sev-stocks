@@ -64,6 +64,10 @@
 .sev-strip b {
   font-weight: 600;
 }
+/* The same strip under a stock's numbers in Stock detail */
+.sev-facts {
+  margin: 0 0 0.4rem;
+}
 
 /* Tabs: smaller labels, closer together */
 [data-testid="stTab"] p {

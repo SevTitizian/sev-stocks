@@ -1,14 +1,19 @@
 """tabs/track_record.py: the Track record tab, with estimates saved by the
 app as it reads the made-up headlines, and older ones put in the log by hand."""
 
+import io
 import json
 
 import pandas as pd
+import pytest
 
 import fake_market
 from helpers import NEWS, RECORD, App
-from stocks import estimates, news
+from stocks import estimates, news, storage
 from stocks import track_record as tr
+from tabs import track_record as track_record_tab
+
+pytestmark = pytest.mark.usefixtures("backend")      # on the JSON file and on Postgres
 
 
 def seed(count: int = 24) -> pd.DatetimeIndex:
@@ -60,6 +65,7 @@ def test_the_scorecard(market):
     assert "Waiting to be checked (3)" in [e.label for e in at.expander]   # today's news
 
 
+@pytest.mark.parametrize("backend", ["file"], indirect=True)
 def test_scaling_the_estimates(market, data_dir):
     seed()
     app = App()
@@ -86,3 +92,25 @@ def test_too_few_checked_to_scale(market):
     app = App()
     app.run(RECORD)
     assert f"Once {tr.MIN_TO_SCALE} estimates have been checked (9 so far)" in app.text()
+
+
+@pytest.mark.parametrize("backend", ["file"], indirect=True)
+def test_the_record_cant_be_loaded(market, monkeypatch):
+    def down():
+        raise tr.StorageError("Couldn't reach the track record database: timeout")
+    monkeypatch.setattr(tr, "entries", down)
+    storage.save_settings(use_track_record=True)       # so the page tries to scale by it
+    app = App()
+    at = app.run(RECORD)
+    assert "Couldn't load the track record from news_log.json" in at.error[0].value
+    app.run(NEWS)                                            # the other tabs carry on, unscaled
+
+
+def test_downloading_the_record(market):
+    seed(3)
+    app = App()
+    at = app.run(RECORD)
+    assert "Download the record as CSV" in [b.proto.label for b in at.get("download_button")]
+    table = pd.read_csv(io.BytesIO(track_record_tab.record_csv(tr.entries())))
+    assert list(table.columns[:4]) == ["from", "to", "ticker", "company"] and len(table) == len(tr.entries())
+    assert f"{len(tr.entries())} estimates saved in {tr.where()}." in app.text()

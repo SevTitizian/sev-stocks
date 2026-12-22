@@ -87,6 +87,21 @@ def fmt_pct(v: float, places: int = 2) -> str:
     return "—" if v != v else f"{v:+.{places}f}%".replace("-", "−")
 
 
+def signed(table: pd.DataFrame, places: dict[str, int], dark: bool | None = None, colored=(),
+           other: dict | None = None):
+    """A table for st.dataframe with these columns as signed percentages
+    ('+1.2%', '−0.8%', real minus signs so they line up), and the `colored`
+    ones blue or red. It still sorts by the numbers underneath. (A format in
+    the column config would win over these, so leave it out there.) `other`
+    has formats for more columns: Styler.format, called again, would reset these."""
+    formats = {c: (lambda v, n=n: fmt_pct(v, n)) for c, n in places.items() if c in table}
+    styler = table.style.format(formats | {c: f for c, f in (other or {}).items() if c in table})
+    if colored:
+        colors = palette(bool(dark))
+        styler = styler.map(lambda v: f"color: {tone(v, colors)}", subset=[c for c in colored if c in table])
+    return styler
+
+
 def count_of(n: int, thing: str) -> str:
     """'1 stock' or '3 stocks'."""
     return f"{n} {thing}" if n == 1 else f"{n} {thing}s"

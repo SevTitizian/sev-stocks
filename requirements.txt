@@ -5,3 +5,4 @@ plotly
 lxml
 requests
 anthropic>=2.23
+psycopg[binary]>=3.2

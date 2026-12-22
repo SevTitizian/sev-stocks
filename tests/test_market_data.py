@@ -186,3 +186,12 @@ def test_saved_prices_stand_in_when_yahoo_is_down(market, monkeypatch):
     market_data.refresh()
     monkeypatch.setattr(yf, "download", offline)
     pd.testing.assert_frame_equal(market_data.price_history(("ARKA", "BELA")), saved)
+
+
+@pytest.mark.parametrize("wikipedia, shown", [
+    ("Home Depot (The)", "Home Depot"), ("Lilly (Eli)", "Eli Lilly"),
+    ("Schwab (Charles) Corp", "Charles Schwab Corp"), ("Apple Inc.", "Apple Inc."),
+    ("Alphabet Inc. (Class A)", "Alphabet Inc. (Class A)"),     # share classes are handled later
+])
+def test_names_read_naturally(wikipedia, shown):
+    assert market_data.tidy_name(wikipedia) == shown

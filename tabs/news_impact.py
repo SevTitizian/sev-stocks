@@ -13,14 +13,14 @@ import streamlit as st
 from stocks import claude_reader, earnings, estimates, news, reader, storage
 from stocks.market_data import Market
 from tabs.news_scan import claude_client, current_model, news_stale, news_state, remember, scan_news
-from tabs.shared import count_of, demo, headline_list, how_it_works, md, ny_day, palette
+from tabs.shared import count_of, demo, fmt_pct, headline_list, how_it_works, md, ny_day, palette, signed
 
 
 def fmt_range(low: float, high: float) -> str:
     """'+1.2% to +3.6%', or '-1.2% to -3.6%' for a drop (smaller move first)."""
     if high <= 0:
         low, high = high, low
-    return f"{low:+.1f}% to {high:+.1f}%"
+    return f"{fmt_pct(low, 1)} to {fmt_pct(high, 1)}"
 
 
 def expected_moves_chart(table: pd.DataFrame, up: str, down: str, ink: str, quiet: str,
@@ -60,8 +60,8 @@ def moved_note(o) -> str:
     if not o.traded:
         return "not traded yet"
     if o.adjusted:
-        return f"{o.moved:+.1f}% vs the rest of the top 50"
-    return f"{o.moved:+.1f}%, market's move included (market-wide news)"
+        return f"{fmt_pct(o.moved, 1)} vs the rest of the top 50"
+    return f"{fmt_pct(o.moved, 1)}, market's move included (market-wide news)"
 
 
 def news_price_chart(closes: pd.Series, reading, outlook, up: str, down: str, quiet: str,
@@ -137,7 +137,7 @@ def news_detail(ticker: str, articles: list, reading, outlook, closes: pd.Series
               help="The typical move for news like this, scaled by how much this stock "
                    "usually moves in a day.")
     m2.metric("Moved since the news",
-              f"{outlook.moved:+.1f}%" if has_news and outlook.moved is not None and outlook.traded
+              fmt_pct(outlook.moved, 1) if has_news and outlook.moved is not None and outlook.traded
               else "—",
               help="Change since the close before the first story, minus the move of the "
                    "rest of the top 50 over the same days." if outlook.adjusted else
@@ -171,8 +171,8 @@ def news_detail(ticker: str, articles: list, reading, outlook, closes: pd.Series
             facts = [news.KINDS[event.kind], news.SEVERITY[event.severity],
                      f"expected {fmt_range(eo.low, eo.high)}"]
             if eo.moved is not None:
-                facts.append(("moved {:+.1f}% since" + ("" if eo.adjusted else ", with the market"))
-                             .format(eo.moved) if eo.traded else "not traded yet")
+                facts.append(f"moved {fmt_pct(eo.moved, 1)} since" + ("" if eo.adjusted else ", with the market")
+                             if eo.traded else "not traded yet")
             st.caption(" · ".join(facts))
             st.markdown(md(event.why))
             st.markdown(headline_list(event.articles))
@@ -282,16 +282,17 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
                 st.session_state["news_pick"] = labels[table["Ticker"][picked[0]]]
 
         st.dataframe(
-            table, hide_index=True, width="stretch", key="news_table",
+            signed(table, {"Expected": 1, "Since news": 1}, dark, colored=("Expected",)),
+            hide_index=True, width="stretch", key="news_table",
             on_select=pick_row, selection_mode="single-row",
             column_order=[c for c in table.columns if c != "Moved note"],
             column_config={
                 "Expected": st.column_config.NumberColumn(
-                    format="%+.1f%%", help="Typical move for news like this, scaled by how "
+                    help="Typical move for news like this, scaled by how "
                                            "much the stock usually moves in a day"),
                 "Range": st.column_config.TextColumn("Likely range"),
                 "Since news": st.column_config.NumberColumn(
-                    "Since the news", format="%+.1f%%", help="Move since the first story, minus the move of the "
+                    "Since the news", help="Move since the first story, minus the move of the "
                                            "rest of the top 50 (left in for market-wide news)"),
                 "Status": st.column_config.TextColumn(
                     help="Whether the stock has already moved the way the news suggests"),

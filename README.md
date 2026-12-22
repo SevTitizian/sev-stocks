@@ -14,6 +14,8 @@ estimates against what the stocks actually did.
 | ![News impact](docs/screenshots/news.png) | ![Why it's moving](docs/screenshots/moving.png) |
 | **Sector map (dark mode)** | **Track record** |
 | ![Sector map](docs/screenshots/map_dark.png) | ![Track record](docs/screenshots/record.png) |
+| **Stock detail: against its sector and the top 50** | |
+| ![Stock detail](docs/screenshots/detail.png) | |
 
 ## Highlights
 
@@ -28,6 +30,11 @@ estimates against what the stocks actually did.
   market. Once 20 are checked, the app can rescale future estimates, with a
   separate scale for each kind of news that is pulled toward the overall scale
   when there's little data for that kind.
+- **A record that grows on its own.** A GitHub Action reads the news after
+  every weekday's close and checks old estimates, so the record keeps growing
+  while nobody has the app open. Locally the record is a JSON file; deployed, it
+  lives in Postgres (Neon), where each change runs in one transaction under an
+  advisory lock, so the app and the job never overwrite each other's entries.
 - **Built to keep working when the data sources don't.** Retries with backoff,
   a last-known-good fallback for quotes, saved price history and earnings dates,
   and writes that go to a temporary file first, so a crash or two browser tabs
@@ -36,10 +43,13 @@ estimates against what the stocks actually did.
   instead of a request per stock, results are cached in memory and on disk, and
   the expensive news tabs only do their work while they're open.
 - **A real market calendar.** NYSE hours, holidays (with their weekend rules)
-  and 1 PM early closes, used for the market status and for scoring estimates.
-- **Tested end to end.** 305 tests with 97% line coverage run offline in about
+  and 1 PM early closes, used for the market status, the countdown to the next
+  open or close, and for scoring estimates.
+- **Tested end to end.** 363 tests with 97% line coverage run offline in about
   15 seconds against a made-up market and a fake Claude client, including every
-  tab rendered through Streamlit's AppTest. GitHub Actions runs them with the
+  tab rendered through Streamlit's AppTest. The track record tests run on both
+  the JSON file and a real Postgres, including two copies saving the same story
+  at once and a connection dropped mid-run. GitHub Actions runs them with the
   linter on every push.
 - **Readable for everyone.** A colorblind-safe blue/red palette, numbers that
   line up, light and dark themes, and a phone layout.
@@ -61,7 +71,9 @@ flowchart LR
         ES[estimates]
         TR[track_record]
         ST[(storage:<br>data/ folder)]
+        DB[(Postgres<br>on Neon)]
     end
+    GA[GitHub Action<br>every weekday] --> DJ[daily job]
     subgraph tabs["tabs/ (one file per tab)"]
         T[Rankings, Sector map,<br>Stock detail, News impact,<br>Why it's moving, Earnings,<br>Track record]
     end
@@ -78,6 +90,9 @@ flowchart LR
     MD <--> ST
     RD <--> ST
     TR <--> ST
+    TR <-.->|when deployed| DB
+    DJ --> RD
+    DJ --> TR
 ```
 
 `stocks/` never imports the UI, so all the logic can be tested without a
@@ -85,7 +100,7 @@ browser; `tabs/` only draws. `app.py` lays out the page and passes each tab the
 data it needs.
 
 **Built with** Python 3.12, Streamlit, pandas, Plotly, yfinance, the Anthropic
-Python SDK, pytest and ruff.
+Python SDK, Postgres (Neon) with psycopg, GitHub Actions, pytest and ruff.
 
 ## Run it
 
@@ -115,16 +130,57 @@ The app runs on [Streamlit Community Cloud](https://share.streamlit.io) for free
 last only for their visit instead of being shared, and headlines are always read
 by keyword, so visitors can't run up a Claude bill.
 
+### Keep the track record in a database
+
+A deployed app loses its files whenever it restarts, so online the track
+record belongs in Postgres. [Neon](https://neon.com)'s free plan is plenty:
+
+1. Create a Neon project (or a new database in one you have) and copy its
+   connection string. The pooled one is fine.
+2. Add it to the Streamlit app's secrets, next to the demo one:
+
+       SEV_STOCKS_DATABASE_URL = "postgresql://..."
+
+3. Add the same string as a GitHub Actions secret named
+   `SEV_STOCKS_DATABASE_URL` (the repository's **Settings → Secrets and
+   variables → Actions**). That turns on the daily job.
+
+The app makes its `track_record` table on first use. The variable has its own
+name, not the usual `DATABASE_URL`, so it never picks up another app's
+database. To move a record you've built on your own computer into the database:
+
+    SEV_STOCKS_DATABASE_URL="postgresql://..." .venv/bin/python -m stocks.daily import data/news_log.json
+
+It skips estimates the database already has.
+
+### The daily job
+
+`.github/workflows/daily.yml` runs `python -m stocks.daily` at 21:40 UTC on
+weekdays, after the close. It reads the news for the top 50 with keyword
+matching (never Claude, so it's free), saves the estimates, checks the ones
+whose three trading days have passed, and prints a summary in the run's log
+and on the run's page, with a table of the stories it saved.
+Without the secret it skips with a warning. Run it by hand from the Actions
+tab (**Daily news check → Run workflow**), or on your own computer, where it
+uses `data/news_log.json` unless the variable is set:
+
+    .venv/bin/python -m stocks.daily
+
 ## What it shows
 
 - **Header**: whether the market is open, by the NYSE's hours and holidays (and
-  its 1 PM early closes), and a strip with the combined market cap, the
+  its 1 PM early closes), how long until it closes or opens, and a strip with the combined market cap, the
   cap-weighted move today, how many are up or down, and the best and worst stock.
 - **Rankings**: price, today's move, market cap, 1-month, year-to-date and 1-year
   returns, plus a 30-day trend line for each stock. Click a column header to sort,
   or a stock to open it in Stock detail. **Download as CSV** saves the table.
-- **Sector map**: a treemap sized by market cap and colored by today's move.
-- **Stock detail**: a price chart for one stock over 1M, 3M, 6M, YTD or 1Y.
+- **Sector map**: a treemap sized by market cap and colored by today's move, and
+  under it each sector's move today (weighted by market cap) with its best and
+  worst stock.
+- **Stock detail**: one stock over 1M, 3M, 6M, YTD or 1Y: its price, with ▲/▼
+  where news came out and ◆ on earnings report days, or **Compare**, its change
+  next to the rest of its sector and the top 50. Also its 52-week range, how
+  far it is from its high, its typical day, its next report, and its latest news.
 - **News impact**: reads each stock's recent headlines, picks out events such as
   earnings, contracts, lawsuits or scandals, and estimates how far news like that
   usually moves the stock. Click a row to see the headlines behind an estimate.
@@ -136,7 +192,7 @@ by keyword, so visitors can't run up a Claude bill.
   close), how far the stock moved on its last four report days, and analysts'
   earnings-per-share estimate.
 - **Track record**: how the News impact estimates have done against what the
-  stocks actually did.
+  stocks actually did. **Download the record as CSV** saves every estimate.
 
 The sidebar has a Refresh button, a one-minute auto-refresh toggle, the
 watchlist, and a sector filter (all sectors until you pick some). Every
@@ -237,6 +293,11 @@ shows:
 Stories whose headlines already report the move ("Lam Research up 7% as...")
 are saved but not counted, since the headline gives the answer away.
 
+The record is kept in `data/news_log.json`, or in Postgres when
+`SEV_STOCKS_DATABASE_URL` is set (see [Keep the track record in a
+database](#keep-the-track-record-in-a-database)). Every change is one
+transaction under a lock, and only the entries it touches are written.
+
 Once 20 estimates have been checked, the tab offers to scale the estimates to
 match the record. If stocks have moved half as far as estimated, estimates are
 halved. Each kind of news (contracts, lawsuits, and so on) also gets its own
@@ -261,7 +322,7 @@ In the `data/` folder next to the app, which it creates on the first run (or in
 the folder `SEV_STOCKS_DATA_DIR` names):
 
 - `settings.json`: the watchlist, the Claude model, and whether to scale estimates.
-- `news_log.json`: the track record.
+- `news_log.json`: the track record, unless it's kept in a database.
 - `news_cache.json`: Claude's answers, kept a week.
 - `last_good.csv`: the last market data that loaded, shown if Yahoo doesn't respond.
 - `price_history.pkl`: a year of daily closes. A restart within 15 minutes of
@@ -297,12 +358,14 @@ Git ignores the folder.
       estimates.py        expected moves, and how far a stock has moved since the news
       earnings.py         report dates and report-day moves
       movers.py           stocks moving more than usual today
-      track_record.py     saving estimates and checking them three trading days later
+      track_record.py     saving estimates and checking them three trading days later,
+                          in news_log.json or Postgres
+      daily.py            the daily job: read the news and check old estimates, nobody looking
       storage.py          where files are saved, and the settings
     tests/                the tests (see below)
     data/                 what the app saves between runs
     docs/screenshots/     the pictures in this README
-    .github/workflows/    CI: the linter and the tests on every push
+    .github/workflows/    ci.yml: the linter and the tests on every push; daily.yml: the daily job
     run.sh                starts the app
     requirements.txt      what the app needs (requirements-dev.txt adds pytest and ruff)
     pyproject.toml        settings for pytest, coverage and ruff
@@ -319,11 +382,17 @@ After `./run.sh` has created the virtual environment:
 The tests run offline. A made-up market stands in for Wikipedia and Yahoo
 Finance (the S&P list, quotes, prices, headlines and earnings dates), and a
 fake client stands in for Claude, so they need no internet, no Claude account
-and no money. There are 305 of them and they take about 15 seconds. A run fails
+and no money. There are 363 of them and they take about 15 seconds. A run fails
 if it takes longer than 3 minutes, even when every test passes. GitHub Actions
 runs the linter and the tests on every push and pull request, a second time
 with the clock set to UTC+14, since the market's days are New York's whatever
 time zone the computer is in.
+
+The track record tests also run on Postgres when `TEST_DATABASE_URL` names a
+database they may empty; CI starts one for them. Without it, those 30 are
+skipped:
+
+    TEST_DATABASE_URL=postgresql://localhost/sevtest .venv/bin/pytest
 
 Each test file covers one file of the app:
 

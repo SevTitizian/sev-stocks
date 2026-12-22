@@ -7,6 +7,10 @@ Yahoo Finance and Claude for the made-up market in fake_market.py, so the
 tests run offline. Only the tests marked live use the internet, and they run
 only when asked for:  pytest -m live
 
+The track record tests run twice, once on the JSON file and once on Postgres,
+when TEST_DATABASE_URL names a database they may empty (CI starts one). Without
+it the Postgres half is skipped.
+
 A run that takes longer than three minutes fails, even if every test passed.
 """
 
@@ -28,7 +32,9 @@ import pytest  # noqa: E402
 import streamlit as st  # noqa: E402
 
 import fake_market  # noqa: E402
-from stocks import claude_reader, earnings, market_data, storage  # noqa: E402
+from stocks import claude_reader, earnings, market_data, storage, track_record  # noqa: E402
+
+TEST_DATABASE = os.environ.get("TEST_DATABASE_URL")
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +47,7 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(market_data, "_refreshed_at", 0.0)
     monkeypatch.setattr(storage, "settings_store", None)
     monkeypatch.delenv("SEV_STOCKS_DEMO", raising=False)
+    monkeypatch.delenv(track_record.DATABASE_ENV, raising=False)   # never a real database
     st.cache_data.clear()
     st.cache_resource.clear()
     yield tmp_path
@@ -52,6 +59,18 @@ def data_dir(tmp_path, monkeypatch):
 def market(monkeypatch):
     """The made-up market in place of Wikipedia, Yahoo Finance and Claude."""
     fake_market.install(monkeypatch)
+
+
+@pytest.fixture(params=["file", "postgres"])
+def backend(request, data_dir, monkeypatch):
+    """Where the track record is kept: the JSON file, or an emptied table in
+    the test database."""
+    if request.param == "postgres":
+        if not TEST_DATABASE:
+            pytest.skip("set TEST_DATABASE_URL to test the track record on Postgres")
+        monkeypatch.setenv(track_record.DATABASE_ENV, TEST_DATABASE)
+        track_record._backend()._run(lambda conn: conn.execute("TRUNCATE track_record"))
+    return request.param
 
 
 # ---------- the three-minute budget ----------

@@ -12,7 +12,7 @@ import streamlit as st
 from stocks import earnings, movers, news, reader
 from stocks.market_data import Market
 from tabs.news_scan import NEWS_REFRESH, keep_news_fresh, news_state
-from tabs.shared import headline_list, how_it_works, md, ny_day, palette
+from tabs.shared import fmt_pct, headline_list, how_it_works, md, ny_day, palette, signed
 
 
 def sector_split_chart(table: pd.DataFrame, colors: dict) -> None:
@@ -23,7 +23,7 @@ def sector_split_chart(table: pd.DataFrame, colors: dict) -> None:
     hover = ("<b>%{y}</b> · %{customdata[0]}<br>Today %{customdata[1]:+.2f}%<br>"
              "Its sector %{customdata[2]}<br>Its own move %{customdata[3]:+.2f}%<extra></extra>")
     custom = pd.DataFrame({"Company": rows["Company"], "Day %": rows["Day %"],
-                           "Sector": rows["Sector today"].map(lambda v: "—" if pd.isna(v) else f"{v:+.2f}%"),
+                           "Sector": rows["Sector today"].map(fmt_pct),
                            "Own": rows["Own move"]})
     fig = go.Figure()
     fig.add_trace(go.Bar(y=rows["Ticker"], x=sector, orientation="h", name="Its sector",
@@ -65,19 +65,21 @@ def show(view: pd.DataFrame, market: Market, dark: bool = False) -> None:
         flagged = table.head(3)
     sector_split_chart(flagged, palette(dark))
     st.dataframe(
-        flagged.drop(columns=["Unusual"]), hide_index=True, width="stretch",
+        signed(flagged.drop(columns=["Unusual"]), {"Day %": 2, "Sector today": 2, "Own move": 2}, dark,
+               colored=("Day %", "Own move"),
+               other={"Times usual": lambda v: "—" if v != v else f"{abs(v):.1f}×",
+                      "Usual day": lambda v: "—" if v != v else f"±{v:.1f}%"}),
+        hide_index=True, width="stretch",
         column_config={
-            "Day %": st.column_config.NumberColumn("Today", format="%+.2f%%"),
+            "Day %": st.column_config.NumberColumn("Today"),
             "Usual day": st.column_config.NumberColumn(
-                format="±%.1f%%", help="Typical daily move over the last 60 trading days"),
+                help="Typical daily move over the last 60 trading days"),
             "Times usual": st.column_config.NumberColumn(
-                format="%+.1f×", help="Today's move divided by its usual day"),
+                help="How many of its usual days today's move is"),
             "Sector today": st.column_config.NumberColumn(
-                format="%+.2f%%", help="How the other top-50 stocks in its sector moved today, "
-                                       "weighted by market cap"),
+                help="How the other top-50 stocks in its sector moved today, weighted by market cap"),
             "Own move": st.column_config.NumberColumn(
-                "Its own move", format="%+.2f%%",
-                help="The part of today's move its sector doesn't explain"),
+                "Its own move", help="The part of today's move its sector doesn't explain"),
         },
     )
 
@@ -103,10 +105,10 @@ def show(view: pd.DataFrame, market: Market, dark: bool = False) -> None:
         st.divider()
         with st.container():
             badge = ":blue-badge[▲ Up]" if up else ":red-badge[▼ Down]"
-            st.markdown(f"{badge} **{ticker} · {md(row['Company'])}** {row['Day %']:+.2f}% today")
+            st.markdown(f"{badge} **{ticker} · {md(row['Company'])}** {fmt_pct(row['Day %'])} today")
             context = f"{abs(row['Times usual']):.1f} times its usual day (±{row['Usual day']:.1f}%)."
             if pd.notna(sector):
-                context += f" Other {row['Sector']} stocks in the top 50: {sector:+.2f}% today."
+                context += f" Other {row['Sector']} stocks in the top 50: {fmt_pct(sector)} today."
             st.caption(context)
             found = False
             if reported is not None:
