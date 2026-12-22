@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace as NS
 
-import httpx2 as httpx           # the HTTP library this version of the anthropic SDK uses
+import httpx2 as httpx  # the HTTP library this version of the anthropic SDK uses
 import numpy as np
 import pandas as pd
 from streamlit.testing.v1 import AppTest

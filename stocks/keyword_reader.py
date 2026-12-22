@@ -233,9 +233,9 @@ def company_names(ticker: str, company: str) -> list[str]:
     first = name.split()[0]
     if len(first) >= 4 and first.lower() not in _GENERIC:
         names.add(first)                                    # "JPMorgan Chase" -> "JPMorgan"
-    if m := re.search(r"\(([^)]*)\)", company):
-        if m.group(1).lower() != "the" and not m.group(1).lower().startswith("class"):
-            names.add(f"{m.group(1)} {name}")               # "Lilly (Eli)" -> "Eli Lilly"
+    m = re.search(r"\(([^)]*)\)", company)
+    if m and m.group(1).lower() != "the" and not m.group(1).lower().startswith("class"):
+        names.add(f"{m.group(1)} {name}")                   # "Lilly (Eli)" -> "Eli Lilly"
     return sorted(names, key=len, reverse=True)
 
 

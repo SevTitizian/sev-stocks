@@ -39,6 +39,8 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(claude_reader, "_cache", None)
     monkeypatch.setattr(earnings, "_cache", None)
     monkeypatch.setattr(market_data, "_refreshed_at", 0.0)
+    monkeypatch.setattr(storage, "settings_store", None)
+    monkeypatch.delenv("SEV_STOCKS_DEMO", raising=False)
     st.cache_data.clear()
     st.cache_resource.clear()
     yield tmp_path

@@ -13,7 +13,7 @@ import streamlit as st
 from stocks import claude_reader, earnings, estimates, news, reader, storage
 from stocks.market_data import Market
 from tabs.news_scan import claude_client, current_model, news_stale, news_state, remember, scan_news
-from tabs.shared import count_of, headline_list, how_it_works, md, ny_day, palette
+from tabs.shared import count_of, demo, headline_list, how_it_works, md, ny_day, palette
 
 
 def fmt_range(low: float, high: float) -> str:
@@ -201,7 +201,10 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
         "rest of the top 50's move (left in for market-wide news like tariffs). No dot means "
         "the stock hasn't traded since its news.")
     if client is None:
-        st.caption("Reading headlines by keyword (free, but it misses context). To have Claude "
+        st.caption("This demo reads headlines by keyword (free, but it misses context). Run the "
+                   "app on your own computer to have Claude read them; the README has the steps."
+                   if demo() else
+                   "Reading headlines by keyword (free, but it misses context). To have Claude "
                    "read them, sign in with `ant auth login` or set `ANTHROPIC_API_KEY`, then "
                    "restart. Steps are in the README.")
         left, right = st.columns([1, 5], vertical_alignment="center")
@@ -230,7 +233,7 @@ def show(view: pd.DataFrame, market: Market, dark: bool) -> None:
                          help="Stronger models read headlines more carefully and cost more. "
                               "Stocks whose headlines haven't changed are reused at no cost.")
     if state["time"] is not None:
-        summary = f"Scanned at {state['time']:%I:%M %p}".replace(" 0", " ")
+        summary = f"Scanned at {state['time']:%I:%M %p} ET".replace(" 0", " ")
         if client is not None:
             summary += f". Claude read {count_of(state['calls'], 'stock')}"
             if model in claude_reader.PRICES:

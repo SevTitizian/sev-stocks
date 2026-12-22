@@ -1,5 +1,6 @@
 """Formatting and colors the tabs share."""
 
+import os
 import re
 
 import pandas as pd
@@ -23,6 +24,19 @@ SURFACE_LIGHT, SURFACE_DARK = "#ffffff", "#0e1117"
 NEUTRAL_LIGHT, NEUTRAL_DARK = "#c3c5cb", "#5b5e68"
 # Up and down as text: a step darker on white, so small numbers stay readable
 UP_TEXT, DOWN_TEXT = "#1f64b8", "#c4353a"
+
+
+def ny_now() -> pd.Timestamp:
+    """The time in New York. The market's days and hours are New York's, so this,
+    not the computer's own clock, says what "today" is (a server may run on UTC)."""
+    return pd.Timestamp.now(tz=NEW_YORK)
+
+
+def demo() -> bool:
+    """Whether this is the public demo (SEV_STOCKS_DEMO=1): settings last only
+    for a visit, and headlines are always read by keyword, so visitors can't
+    run up a Claude bill."""
+    return os.environ.get("SEV_STOCKS_DEMO") == "1"
 
 
 def is_dark() -> bool:

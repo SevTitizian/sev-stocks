@@ -22,6 +22,7 @@ import yfinance as yf
 from yfinance import EquityQuery
 
 from stocks import estimates, storage
+from stocks.news import NEW_YORK
 
 TOP_N = 50
 WIKI_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
@@ -194,7 +195,7 @@ def build_table(watch: tuple[str, ...]) -> tuple[pd.DataFrame, pd.DataFrame, str
     hist = price_history(tuple(df["Ticker"]))
     df["Day %"] = (df["Price"] / df["Prev Close"] - 1) * 100
 
-    today = pd.Timestamp.now().normalize()
+    today = pd.Timestamp.now(tz=NEW_YORK).tz_localize(None).normalize()   # the closes are New York days
     year_start = pd.Timestamp(today.year, 1, 1)
     one_month = today - pd.DateOffset(months=1)
     rows = []

@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace as NS
 
 import anthropic
-import httpx2 as httpx           # the HTTP library this version of the anthropic SDK uses
+import httpx2 as httpx  # the HTTP library this version of the anthropic SDK uses
 import pandas as pd
 import pytest
 

@@ -109,7 +109,7 @@ def report_dates(ticker: str) -> tuple[bool, pd.DataFrame]:
     upcoming = pd.Timestamp.now(tz=news.NEW_YORK).normalize() + pd.Timedelta(days=i % 40 + 1, hours=7)
     past = [upcoming.normalize() - pd.Timedelta(days=91 * k, hours=-16) for k in (4, 3, 2, 1)]
     return True, pd.DataFrame({"EPS Estimate": [1.0] * 5, "Reported EPS": [1.1] * 4 + [None]},
-                              index=pd.DatetimeIndex(past + [upcoming]))
+                              index=pd.DatetimeIndex([*past, upcoming]))
 
 
 def install(monkeypatch) -> None:

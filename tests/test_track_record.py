@@ -29,7 +29,7 @@ def estimate(title="Alpha wins $2 billion Army contract", when="2026-12-14 18:00
 
 
 def test_remember_saves_a_new_estimate():
-    ticker, company, reading, outlook = item = estimate(reader="claude", model="claude-opus-5-5")
+    _, _, reading, outlook = item = estimate(reader="claude", model="claude-opus-5-5")
     new = tr.remember([item])
     [entry] = tr.entries()
     assert new == [entry]

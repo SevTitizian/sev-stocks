@@ -1,11 +1,95 @@
 # Sev Stocks
 
-A local dashboard that tracks the 50 largest S&P 500 companies by market cap,
-plus any stocks you add to a watchlist.
+[![CI](https://github.com/SevTitizian/sev-stocks/actions/workflows/ci.yml/badge.svg)](https://github.com/SevTitizian/sev-stocks/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+
+A live dashboard for the 50 largest S&P 500 companies that reads each stock's
+news, estimates how far that news could move the price, and then checks its own
+estimates against what the stocks actually did.
+
+![Rankings](docs/screenshots/rankings.png)
+
+| News impact | Why it's moving |
+|---|---|
+| ![News impact](docs/screenshots/news.png) | ![Why it's moving](docs/screenshots/moving.png) |
+| **Sector map (dark mode)** | **Track record** |
+| ![Sector map](docs/screenshots/map_dark.png) | ![Track record](docs/screenshots/record.png) |
+
+## Highlights
+
+- **Two interchangeable news readers behind one interface.** A rule-based
+  keyword reader that costs nothing, and a Claude reader that reads headlines in
+  context. Claude's answers are constrained to a JSON schema, its instructions
+  are prompt-cached, answers are cached for a week by a hash of the headlines,
+  and each scan shows what it cost. If Claude fails for a stock, that stock falls
+  back to keyword matching and the page says why.
+- **Estimates that grade themselves.** Every estimate is logged, then scored
+  three trading days later against the stock's move net of the rest of the
+  market. Once 20 are checked, the app can rescale future estimates, with a
+  separate scale for each kind of news that is pulled toward the overall scale
+  when there's little data for that kind.
+- **Built to keep working when the data sources don't.** Retries with backoff,
+  a last-known-good fallback for quotes, saved price history and earnings dates,
+  and writes that go to a temporary file first, so a crash or two browser tabs
+  saving at once never leave a half-written file.
+- **Fast without hammering Yahoo.** One screener request ranks 250 stocks
+  instead of a request per stock, results are cached in memory and on disk, and
+  the expensive news tabs only do their work while they're open.
+- **A real market calendar.** NYSE hours, holidays (with their weekend rules)
+  and 1 PM early closes, used for the market status and for scoring estimates.
+- **Tested end to end.** 305 tests with 97% line coverage run offline in about
+  15 seconds against a made-up market and a fake Claude client, including every
+  tab rendered through Streamlit's AppTest. GitHub Actions runs them with the
+  linter on every push.
+- **Readable for everyone.** A colorblind-safe blue/red palette, numbers that
+  line up, light and dark themes, and a phone layout.
+
+<img src="docs/screenshots/phone.png" alt="The dashboard on a phone" width="260">
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Sources
+        W[Wikipedia<br>S&P 500 list]
+        Y[Yahoo Finance<br>quotes, prices, news,<br>earnings dates]
+        C[Claude API]
+    end
+    subgraph stocks["stocks/ (data and math, no UI)"]
+        MD[market_data]
+        RD[reader:<br>keyword or Claude]
+        ES[estimates]
+        TR[track_record]
+        ST[(storage:<br>data/ folder)]
+    end
+    subgraph tabs["tabs/ (one file per tab)"]
+        T[Rankings, Sector map,<br>Stock detail, News impact,<br>Why it's moving, Earnings,<br>Track record]
+    end
+    W --> MD
+    Y --> MD
+    Y --> RD
+    C --> RD
+    MD --> ES
+    RD --> ES
+    ES --> TR
+    MD --> T
+    ES --> T
+    TR --> T
+    MD <--> ST
+    RD <--> ST
+    TR <--> ST
+```
+
+`stocks/` never imports the UI, so all the logic can be tested without a
+browser; `tabs/` only draws. `app.py` lays out the page and passes each tab the
+data it needs.
+
+**Built with** Python 3.12, Streamlit, pandas, Plotly, yfinance, the Anthropic
+Python SDK, pytest and ruff.
 
 ## Run it
 
-You need Python 3.10 or newer on macOS or Linux.
+You need Python 3.12 on macOS or Linux.
 
     git clone https://github.com/SevTitizian/sev-stocks.git
     cd sev-stocks
@@ -14,6 +98,22 @@ You need Python 3.10 or newer on macOS or Linux.
 The first run creates a virtual environment and installs the dependencies.
 
 It opens at http://localhost:8501 and loads in a few seconds. Stop it with Ctrl+C.
+
+### Put a public demo online
+
+The app runs on [Streamlit Community Cloud](https://share.streamlit.io) for free:
+
+1. Sign in there with GitHub and choose **Create app**.
+2. Pick this repository, the `main` branch and `app.py`. Under **Advanced
+   settings**, choose Python 3.12 and add this secret:
+
+       SEV_STOCKS_DEMO = "1"
+
+3. Press **Deploy**.
+
+`SEV_STOCKS_DEMO=1` turns on demo mode: each visitor's watchlist and settings
+last only for their visit instead of being shared, and headlines are always read
+by keyword, so visitors can't run up a Claude bill.
 
 ## What it shows
 
@@ -201,22 +301,29 @@ Git ignores the folder.
       storage.py          where files are saved, and the settings
     tests/                the tests (see below)
     data/                 what the app saves between runs
+    docs/screenshots/     the pictures in this README
+    .github/workflows/    CI: the linter and the tests on every push
     run.sh                starts the app
-    requirements.txt      what the app needs (requirements-dev.txt adds pytest)
-    pytest.ini            test settings
+    requirements.txt      what the app needs (requirements-dev.txt adds pytest and ruff)
+    pyproject.toml        settings for pytest, coverage and ruff
 
 ## Tests
 
 After `./run.sh` has created the virtual environment:
 
     .venv/bin/pip install -r requirements-dev.txt
-    .venv/bin/pytest
+    .venv/bin/pytest                 # the tests
+    .venv/bin/pytest --cov           # the tests, with line coverage (97%)
+    .venv/bin/ruff check .           # the linter
 
 The tests run offline. A made-up market stands in for Wikipedia and Yahoo
 Finance (the S&P list, quotes, prices, headlines and earnings dates), and a
 fake client stands in for Claude, so they need no internet, no Claude account
-and no money. They take about 15 seconds. A run fails if it takes longer than
-3 minutes, even when every test passes.
+and no money. There are 305 of them and they take about 15 seconds. A run fails
+if it takes longer than 3 minutes, even when every test passes. GitHub Actions
+runs the linter and the tests on every push and pull request, a second time
+with the clock set to UTC+14, since the market's days are New York's whatever
+time zone the computer is in.
 
 Each test file covers one file of the app:
 

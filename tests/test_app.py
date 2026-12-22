@@ -9,8 +9,8 @@ import pytest
 import yfinance as yf
 
 import fake_market
-from helpers import DETAIL, EARNINGS, MAP, MOVING, NEWS, RANKINGS, RECORD, App
-from stocks import market_data, storage
+from helpers import DETAIL, EARNINGS, MAP, MOVING, NEWS, RANKINGS, RECORD, App, FakeClaude
+from stocks import claude_reader, market_data, storage
 from stocks import track_record as tr
 from tabs.shared import fmt_cap
 
@@ -139,3 +139,28 @@ def test_no_market_data(market, monkeypatch, no_waiting):
     at = app.run()
     assert at.error[0].value.startswith("Couldn't load market data.")
     assert not at.tabs and not at.metric
+
+
+def test_the_demo_keeps_settings_to_each_visit(market, data_dir, monkeypatch):
+    monkeypatch.setenv("SEV_STOCKS_DEMO", "1")
+    app = App()
+    at = app.run()
+    at.sidebar.multiselect(key="watchlist").set_value(["SHOP"])
+    app.run()
+    assert at.session_state["watchlist"] == ["SHOP"]
+    assert not (data_dir / storage.SETTINGS).exists()                 # nothing saved for the next visitor
+    assert "Demo: your watchlist lasts for this visit" in next(
+        h.proto.body for h in at.get("html") if "sev-foot" in h.proto.body)
+
+    other = App()                                                      # another visitor
+    other.run()
+    assert other.at.session_state["watchlist"] == []
+
+
+def test_the_demo_never_uses_claude(market, monkeypatch):
+    monkeypatch.setenv("SEV_STOCKS_DEMO", "1")
+    monkeypatch.setattr(claude_reader, "claude_client", lambda: FakeClaude(AssertionError("not in the demo")))
+    app = App()
+    at = app.run(NEWS)
+    assert any(c.value.startswith("This demo reads headlines by keyword") for c in at.caption)
+    assert not any(s.key == "model" for s in at.selectbox)            # no model to pick

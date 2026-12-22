@@ -75,7 +75,7 @@ def test_the_last_list_stands_in_when_yahoo_is_down(market, monkeypatch):
 
 def test_no_market_data_at_all(market, monkeypatch):
     monkeypatch.setattr(yf, "screen", offline)
-    with pytest.raises(RuntimeError, match="didn't respond after 3 tries.*offline"):
+    with pytest.raises(RuntimeError, match=r"didn't respond after 3 tries.*offline"):
         market_data.top_by_market_cap()
 
 
@@ -96,7 +96,7 @@ def test_build_table(market):
     data, hist, warning = market_data.build_table(("SHOP", "ARKA", "SPY", "KELE"))
     assert warning is None
     # The top 50, then the watchlist stocks outside it, with no rank
-    assert list(data["Ticker"]) == fake_market.TOP_50 + ["SHOP", "SPY", "KELE"]
+    assert list(data["Ticker"]) == [*fake_market.TOP_50, "SHOP", "SPY", "KELE"]
     assert list(data["Rank"][:50]) == list(range(1, 51)) and data["Rank"][50:].isna().all()
     assert list(data["Top 50"]) == [True] * 50 + [False] * 3
     assert list(data.loc[data["Watchlist"], "Ticker"]) == ["ARKA", "SHOP", "SPY", "KELE"]

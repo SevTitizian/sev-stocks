@@ -13,12 +13,21 @@ from __future__ import annotations
 
 from datetime import date, time, timedelta
 from functools import lru_cache
+from typing import ClassVar
 
 import pandas as pd
-from pandas.tseries.holiday import (AbstractHolidayCalendar, GoodFriday, Holiday,
-                                    USLaborDay, USMartinLutherKingJr, USMemorialDay,
-                                    USPresidentsDay, USThanksgivingDay, nearest_workday,
-                                    sunday_to_monday)
+from pandas.tseries.holiday import (
+    AbstractHolidayCalendar,
+    GoodFriday,
+    Holiday,
+    USLaborDay,
+    USMartinLutherKingJr,
+    USMemorialDay,
+    USPresidentsDay,
+    USThanksgivingDay,
+    nearest_workday,
+    sunday_to_monday,
+)
 
 from stocks.news import NEW_YORK
 
@@ -26,7 +35,7 @@ OPEN, CLOSE, EARLY_CLOSE = time(9, 30), time(16, 0), time(13, 0)
 
 
 class _NYSEHolidays(AbstractHolidayCalendar):
-    rules = [
+    rules: ClassVar[list[Holiday]] = [
         Holiday("New Year's Day", month=1, day=1, observance=sunday_to_monday),
         Holiday("Martin Luther King Jr. Day", month=1, day=1, offset=USMartinLutherKingJr.offset),
         Holiday("Presidents' Day", month=2, day=1, offset=USPresidentsDay.offset),

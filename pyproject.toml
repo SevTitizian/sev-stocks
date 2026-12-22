@@ -1,0 +1,52 @@
+[project]
+name = "sev-stocks"
+version = "1.0.0"
+description = "A live dashboard for the 50 largest S&P 500 companies that estimates how far recent news could move each stock, and checks its own estimates."
+readme = "README.md"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Import the app's packages from the project folder, and the test helpers from tests/
+pythonpath = [".", "tests"]
+markers = ["live: needs the internet (real market data); run with  pytest -m live"]
+addopts = "-m 'not live'"
+filterwarnings = ["ignore::DeprecationWarning:websockets.*"]
+
+[tool.coverage.run]
+source = ["app", "stocks", "tabs"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes: unused names, undefined names
+    "I",        # import order
+    "B",        # likely bugs
+    "UP",       # newer Python syntax
+    "SIM",      # simpler code
+    "RUF",      # ruff's own checks
+]
+ignore = [
+    "RUF001", "RUF002",   # the − and × in text are meant
+    "B905",               # zip() of lists built to the same length
+    "SIM105",             # try/except/pass reads fine
+    "SIM108", "SIM114",   # an if/else with a comment on each branch is clearer than one long line
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Claude's instructions, the keyword reader's explanations and the keyword tests'
+# headlines read best as whole lines
+"stocks/claude_reader.py" = ["E501"]
+"stocks/keyword_reader.py" = ["E501"]
+"tests/test_keyword_reader.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["stocks", "tabs", "helpers", "fake_market"]

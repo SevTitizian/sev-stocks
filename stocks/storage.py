@@ -11,7 +11,7 @@ import json
 import os
 import pickle
 import threading
-import time
+from collections.abc import Callable
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("SEV_STOCKS_DATA_DIR")
@@ -59,17 +59,16 @@ def load_frames(name: str):
         return None
 
 
-def age(name: str) -> float:
-    """Seconds since a file in the data folder was saved (infinite if it wasn't)."""
-    try:
-        return time.time() - path(name).stat().st_mtime
-    except OSError:
-        return float("inf")
+# Where settings live instead of settings.json, when set. The public demo sets
+# it to each visitor's own session, so one visitor's watchlist isn't another's.
+settings_store: Callable[[], dict] | None = None
 
 
 def load_settings() -> dict:
     """What the app remembers between runs: the watchlist, the Claude model,
     and whether to scale estimates by the track record."""
+    if settings_store is not None:
+        return dict(settings_store())
     try:
         settings = json.loads(path(SETTINGS).read_text())
     except (OSError, ValueError):
@@ -78,4 +77,7 @@ def load_settings() -> dict:
 
 
 def save_settings(**changes) -> None:
+    if settings_store is not None:
+        settings_store().update(changes)
+        return
     write_text(path(SETTINGS), json.dumps(load_settings() | changes, indent=2))

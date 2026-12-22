@@ -3,7 +3,7 @@
 import pandas as pd
 import streamlit as st
 
-from tabs.shared import fmt_cap, fmt_pct, fmt_price, palette, tone
+from tabs.shared import fmt_cap, fmt_pct, fmt_price, ny_now, palette, tone
 
 COLUMNS = ["Rank", "Ticker", "Company", "Sector", "Price", "Day %", "Market Cap",
            "1M %", "YTD %", "1Y %", "30-day trend"]
@@ -25,7 +25,8 @@ def styled(table: pd.DataFrame, dark: bool):
     column config would win over these, so the config leaves them out.)"""
     colors = palette(dark)
     return (table.style
-            .format({"Sector": lambda v: SHORT_SECTORS.get(v, v), "Price": fmt_price, "Market Cap": fmt_cap, "Day %": fmt_pct,
+            .format({"Sector": lambda v: SHORT_SECTORS.get(v, v), "Price": fmt_price,
+                     "Market Cap": fmt_cap, "Day %": fmt_pct,
                      **{c: lambda v: fmt_pct(v, 1) for c in MOVES[1:]}})
             .map(lambda v: f"color: {tone(v, colors)}", subset=MOVES))
 
@@ -90,5 +91,5 @@ def show(view: pd.DataFrame, starred: bool, dark: bool = False,
     left, right = st.columns([3, 1], vertical_alignment="center")
     left.caption("Click a stock to see its chart.")
     right.download_button("Download as CSV", as_csv(table[columns]), icon=":material/download:",
-                          file_name=f"sev-stocks-{pd.Timestamp.now():%Y-%m-%d}.csv", mime="text/csv",
+                          file_name=f"sev-stocks-{ny_now():%Y-%m-%d}.csv", mime="text/csv",
                           type="tertiary", width="stretch")

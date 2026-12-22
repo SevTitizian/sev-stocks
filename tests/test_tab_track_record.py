@@ -32,7 +32,7 @@ def seed(count: int = 24) -> pd.DatetimeIndex:
 def test_no_estimates_yet(market, monkeypatch):
     monkeypatch.setattr(news, "fetch_news", lambda *a, **k: [])         # no headlines at all
     app = App()
-    at = app.run(RECORD)
+    app.run(RECORD)
     assert "No estimates saved yet. They're saved whenever the app reads the news." in app.text()
 
 

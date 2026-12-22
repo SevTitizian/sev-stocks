@@ -13,7 +13,6 @@ tab is drawn by its own module in tabs/, and the data and math are in stocks/.
 Run with:  ./run.sh
 """
 
-from datetime import datetime
 from html import escape
 from pathlib import Path
 
@@ -23,7 +22,7 @@ import streamlit as st
 import tabs
 from stocks import market_data, storage, track_record
 from tabs import news_scan
-from tabs.shared import fmt_cap, fmt_pct, fmt_price, is_dark, market_status, palette, tone
+from tabs.shared import demo, fmt_cap, fmt_pct, fmt_price, is_dark, market_status, ny_now, palette, tone
 
 TABS = ["Rankings", "Sector map", "Stock detail", "News impact", "Why it's moving",
         "Earnings", "Track record"]
@@ -77,7 +76,7 @@ def header(view: pd.DataFrame, dark: bool) -> None:
     strip of today's numbers underneath."""
     colors = palette(dark)
     status = market_status(pd.Timestamp.now(tz="UTC"))
-    updated = f"{datetime.now():%I:%M %p}".lstrip("0")
+    updated = f"{ny_now():%I:%M %p} ET".lstrip("0")
     cells = "".join(
         f'<div title="{escape(tip)}"><span>{escape(label)}</span>'
         f'<b style="color:{tone(move, colors) if move is not None else colors["ink"]}">'
@@ -92,6 +91,8 @@ def header(view: pd.DataFrame, dark: bool) -> None:
 <div class="sev-strip">{cells}</div>""")
 
 
+if demo():                                       # each visitor gets their own settings
+    storage.settings_store = lambda: st.session_state.setdefault("settings", {})
 st.session_state.setdefault("watchlist", list(storage.load_settings().get("watchlist", [])))
 
 with st.sidebar:
@@ -175,5 +176,6 @@ def dashboard():
 
 dashboard()
 
-st.html('<div class="sev-foot">Data: Yahoo Finance · Wikipedia · quotes can be 15 min late · '
-        'not investment advice</div>')
+st.html('<div class="sev-foot">'
+        + ("Demo: your watchlist lasts for this visit · " if demo() else "")
+        + 'Data: Yahoo Finance · Wikipedia · quotes can be 15 min late · not investment advice</div>')

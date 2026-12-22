@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Test
+        # The offline suite: a made-up market stands in for Yahoo, Wikipedia
+        # and Claude, so it needs no network or API key
+        run: pytest --cov --cov-report=term
+      - name: Test in another time zone
+        # The market runs on New York time whatever the computer's clock says;
+        # UTC+14 is as far from it as a clock gets
+        env:
+          TZ: Pacific/Kiritimati
+        run: pytest -q

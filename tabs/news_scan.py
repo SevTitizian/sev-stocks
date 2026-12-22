@@ -9,22 +9,23 @@ Used by the News impact, Why it's moving and Track record tabs.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pandas as pd
 import streamlit as st
 
 from stocks import claude_reader, reader, storage, track_record
 from stocks.market_data import Market
-from tabs.shared import md
+from tabs.shared import demo, md, ny_now
 
 NEWS_REFRESH = timedelta(minutes=15)
 
 
 @st.cache_resource(show_spinner=False)
 def claude_client():
-    """None when no Anthropic credentials are set up (restart after signing in)."""
-    return claude_reader.claude_client()
+    """None when no Anthropic credentials are set up (restart after signing
+    in), and always in the public demo."""
+    return None if demo() else claude_reader.claude_client()
 
 
 def news_state() -> dict:
@@ -34,7 +35,7 @@ def news_state() -> dict:
 
 
 def news_stale(state: dict) -> bool:
-    return state["time"] is None or datetime.now() - state["time"] > NEWS_REFRESH
+    return state["time"] is None or ny_now() - state["time"] > NEWS_REFRESH
 
 
 def current_model() -> str:
@@ -57,7 +58,7 @@ def remember(market: Market, tickers: list[str], state: dict) -> None:
         noteworthy = track_record.remember(readings)
     except OSError:
         return                                       # can't write the record: carry on without it
-    recent = pd.Timestamp.now().normalize() - pd.Timedelta(days=4)
+    recent = ny_now().tz_localize(None).normalize() - pd.Timedelta(days=4)   # start is a New York day
     major = [e for e in noteworthy
              if e["severity"] >= track_record.MAJOR and pd.Timestamp(e["start"]) >= recent]
     for entry in major[:3]:
@@ -86,7 +87,7 @@ def scan_news(market: Market, client, state: dict, model: str, quiet: bool = Fal
             bar.progress(done / len(stocks), text=f"Read {ticker} ({done} of {len(stocks)})")
     if bar:
         bar.empty()
-    state.update(time=datetime.now(), calls=calls, spent=state["spent"] + spent, scan_cost=spent)
+    state.update(time=ny_now(), calls=calls, spent=state["spent"] + spent, scan_cost=spent)
     remember(market, [s["Ticker"] for s in stocks], state)
 
 
