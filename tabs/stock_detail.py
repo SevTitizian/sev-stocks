@@ -46,7 +46,7 @@ def weighted_change(hist: pd.DataFrame, caps: pd.Series, start: pd.Timestamp) ->
 def keyword_news(ticker: str, company: str, cap: float):
     """This stock's headlines read by keyword, for when the news tabs haven't
     read them this visit."""
-    articles = news.fetch_news(ticker)
+    articles = reader.headlines(ticker)
     return articles, reader.read(articles, {"Ticker": ticker, "Company": company, "Market Cap": cap})
 
 

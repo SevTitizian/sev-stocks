@@ -14,7 +14,6 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime
 
 import pandas as pd
 import requests
@@ -22,7 +21,7 @@ import streamlit as st
 import yfinance as yf
 from yfinance import EquityQuery
 
-from stocks import estimates, storage
+from stocks import estimates, snapshot, storage
 from stocks.news import NEW_YORK
 
 TOP_N = 50
@@ -31,6 +30,8 @@ LAST_GOOD = "last_good.csv"
 HISTORY = "price_history.pkl"
 HISTORY_MINUTES = 15   # how long saved closes count as current
 _refreshed_at = 0.0    # when Refresh was last pressed
+YAHOO_RETRY_SECONDS = 5 * 60   # after Yahoo refuses, how long to use the snapshot before asking again
+_yahoo_down_until = 0.0
 # Yahoo's sector names in the S&P's terms, for watchlist stocks outside the S&P list
 YAHOO_SECTORS = {"Technology": "Information Technology", "Healthcare": "Health Care",
                  "Financial Services": "Financials", "Consumer Cyclical": "Consumer Discretionary",
@@ -108,40 +109,79 @@ def watchlist_quotes(tickers: tuple[str, ...]) -> pd.DataFrame:
                                        "Market Cap"])
 
 
-def top_by_market_cap() -> tuple[pd.DataFrame, str | None]:
-    """The 50 largest S&P 500 members. If Yahoo can't be reached, falls back
-    to the last successful result and returns a warning saying so."""
-    error = None
-    for attempt in range(3):
+class Notice(str):
+    """A warning that the prices shown are a saved snapshot: expected on a
+    server Yahoo won't answer, so the page says it quietly. `when` is when
+    the snapshot was saved."""
+    when: pd.Timestamp
+
+
+def yahoo_down() -> bool:
+    """Whether Yahoo refused the last request, a few minutes ago at most. Until
+    then the app doesn't ask again, and uses the snapshot if there is one."""
+    return time.time() < _yahoo_down_until
+
+
+def live_ranking(attempts: int = 3) -> pd.DataFrame:
+    """The 50 largest S&P 500 members, from Wikipedia and Yahoo. Raises if
+    they don't answer after `attempts` tries."""
+    global _yahoo_down_until
+    for attempt in range(attempts):
         try:
             ranked = load_constituents().merge(largest_us_stocks(), on="Ticker")
             break
-        except Exception as e:
+        except Exception:
             # Yahoo and Wikipedia sometimes refuse a request for a few seconds
-            error = f"{type(e).__name__}: {e}"
+            if attempt == attempts - 1:
+                _yahoo_down_until = time.time() + YAHOO_RETRY_SECONDS
+                raise
             time.sleep(2 * (attempt + 1))
-    else:
-        if not storage.path(LAST_GOOD).exists():
-            raise RuntimeError(
-                "The market data sources didn't respond after 3 tries. Check your "
-                f"internet connection, wait a minute, then press Refresh. ({error})"
-            )
-        when = datetime.fromtimestamp(storage.path(LAST_GOOD).stat().st_mtime)
-        return pd.read_csv(storage.path(LAST_GOOD)), (
-            f"The market data sources didn't respond, so prices from "
-            f"{when:%b %d at %I:%M %p} are shown. Press Refresh to try again. ({error})"
-        )
-
+    _yahoo_down_until = 0.0
     ranked = ranked.sort_values("Market Cap", ascending=False)
     # Companies with two share classes (GOOGL/GOOG, FOXA/FOX, NWSA/NWS) report the
     # whole company's market cap on each; keep one so nothing is counted twice
     company = ranked["Company"].str.replace(r"\s*\(Class [A-Z]\)", "", regex=True)
-    ranked = ranked[~company.duplicated()].assign(Company=company).head(TOP_N)
-    storage.write_text(storage.path(LAST_GOOD), ranked.to_csv(index=False))
-    return ranked, None
+    return ranked[~company.duplicated()].assign(Company=company).head(TOP_N)
 
 
-def _download(tickers: list[str]) -> pd.DataFrame:
+def top_by_market_cap() -> tuple[pd.DataFrame, str | None]:
+    """The 50 largest S&P 500 members. If Yahoo can't be reached, falls back
+    to the latest snapshot (see stocks/snapshot.py) or the last successful
+    result, whichever is newer, and returns a warning saying so."""
+    error = "Yahoo refused a request a few minutes ago"
+    if not yahoo_down():
+        try:
+            # With a snapshot to fall back on, one try is enough: a server
+            # Yahoo won't answer would only make every visitor wait
+            ranked = live_ranking(attempts=1 if snapshot.enabled() else 3)
+            storage.write_text(storage.path(LAST_GOOD), ranked.to_csv(index=False))
+            return ranked, None
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+
+    saved = snapshot.market()
+    last = storage.path(LAST_GOOD)
+    last_when = (pd.Timestamp(last.stat().st_mtime, unit="s", tz="UTC").tz_convert(NEW_YORK)
+                 if last.exists() else None)
+    if saved and (last_when is None or saved[1] >= last_when):
+        frame, when = saved
+        notice = Notice(f"Yahoo Finance doesn't answer this server, so these are prices from "
+                        f"{when:%b %d at %I:%M %p} ET, saved by a scheduled job every 15 minutes "
+                        "while the market is open.".replace(" 0", " "))
+        notice.when = when
+        return frame, notice
+    if last_when is None:
+        raise RuntimeError(
+            "The market data sources didn't respond after 3 tries. Check your "
+            f"internet connection, wait a minute, then press Refresh. ({error})"
+        )
+    return pd.read_csv(last), (
+        f"The market data sources didn't respond, so prices from "
+        f"{last_when:%b %d at %I:%M %p} are shown. Press Refresh to try again. ({error})"
+    )
+
+
+def download_closes(tickers: list[str]) -> pd.DataFrame:
     closes = yf.download(tickers, period="1y", interval="1d", auto_adjust=True, progress=False)["Close"]
     if isinstance(closes, pd.Series):                    # one ticker
         closes = closes.to_frame(tickers[0])
@@ -166,7 +206,7 @@ def price_history(tickers: tuple[str, ...]) -> pd.DataFrame:
     wanted = [t for t in tickers if t not in closes or fetched.get(t, 0) < current]
     if wanted:
         try:
-            new = _download(wanted)
+            new = download_closes(wanted) if not yahoo_down() else pd.DataFrame()
         except Exception:
             new = pd.DataFrame()
         if not new.empty:
@@ -181,6 +221,12 @@ def price_history(tickers: tuple[str, ...]) -> pd.DataFrame:
                 storage.save_frames(HISTORY, {"closes": closes, "fetched": fetched})
             except OSError:
                 pass
+    missing = [t for t in tickers if t not in closes]
+    if missing and snapshot.enabled():                    # Yahoo didn't answer: the saved closes, if any
+        saved_closes = snapshot.closes()
+        if saved_closes is not None:
+            extra = saved_closes[[t for t in missing if t in saved_closes]]
+            closes = closes.join(extra, how="outer") if not closes.empty else extra
     return closes[[t for t in tickers if t in closes]].dropna(how="all")
 
 
@@ -251,5 +297,7 @@ def refresh() -> None:
     largest_us_stocks.clear()
     price_history.clear()
     watchlist_quotes.clear()
-    global _refreshed_at
+    global _refreshed_at, _yahoo_down_until
     _refreshed_at = time.time()                          # the saved closes count as old now
+    _yahoo_down_until = 0.0                              # ask Yahoo again, even if it refused lately
+    snapshot.forget()

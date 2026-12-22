@@ -1,0 +1,26 @@
+name: Keep the schedules on
+
+# GitHub turns off a public repository's scheduled workflows after 60 days
+# without a commit. Re-enabling them every week keeps the market snapshot and
+# the daily news check running between changes to the code.
+on:
+  schedule:
+    - cron: "17 12 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  enable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Re-enable the scheduled workflows
+        run: |
+          for workflow in snapshot.yml daily.yml keepalive.yml; do
+            gh api --method PUT "repos/${{ github.repository }}/actions/workflows/$workflow/enable"
+            echo "enabled $workflow"
+          done

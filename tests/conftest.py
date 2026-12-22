@@ -32,7 +32,7 @@ import pytest  # noqa: E402
 import streamlit as st  # noqa: E402
 
 import fake_market  # noqa: E402
-from stocks import claude_reader, earnings, market_data, storage, track_record  # noqa: E402
+from stocks import claude_reader, earnings, market_data, snapshot, storage, track_record  # noqa: E402
 
 TEST_DATABASE = os.environ.get("TEST_DATABASE_URL")
 
@@ -45,6 +45,8 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(claude_reader, "_cache", None)
     monkeypatch.setattr(earnings, "_cache", None)
     monkeypatch.setattr(market_data, "_refreshed_at", 0.0)
+    monkeypatch.setattr(market_data, "_yahoo_down_until", 0.0)
+    snapshot.forget()
     monkeypatch.setattr(storage, "settings_store", None)
     monkeypatch.delenv("SEV_STOCKS_DEMO", raising=False)
     monkeypatch.delenv(track_record.DATABASE_ENV, raising=False)   # never a real database
@@ -64,12 +66,14 @@ def market(monkeypatch):
 @pytest.fixture(params=["file", "postgres"])
 def backend(request, data_dir, monkeypatch):
     """Where the track record is kept: the JSON file, or an emptied table in
-    the test database."""
+    the test database (with no snapshot saved yet)."""
     if request.param == "postgres":
         if not TEST_DATABASE:
             pytest.skip("set TEST_DATABASE_URL to test the track record on Postgres")
         monkeypatch.setenv(track_record.DATABASE_ENV, TEST_DATABASE)
         track_record._backend()._run(lambda conn: conn.execute("TRUNCATE track_record"))
+        with snapshot._connect() as conn:
+            conn.execute("TRUNCATE snapshot")
     return request.param
 
 

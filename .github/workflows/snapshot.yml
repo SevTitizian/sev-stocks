@@ -1,0 +1,43 @@
+name: Market snapshot
+
+# Yahoo Finance refuses requests from Streamlit Community Cloud's servers but
+# answers GitHub's. So every 15 minutes while the market is open (and for a
+# while after the close, for the closing prices), this saves the top 50's
+# quotes, a year of closes, the headlines and the report dates to the
+# database, and the hosted app shows them when Yahoo won't answer it.
+# 13:00-21:45 UTC covers 9:30 AM to 4 PM in New York in summer and winter.
+on:
+  schedule:
+    - cron: "*/15 13-21 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: market-snapshot
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SEV_STOCKS_DATABASE_URL: ${{ secrets.SEV_STOCKS_DATABASE_URL }}
+    steps:
+      - name: Skip without a database
+        if: env.SEV_STOCKS_DATABASE_URL == ''
+        run: echo "::warning::Add the SEV_STOCKS_DATABASE_URL secret to save snapshots. Skipping."
+      - uses: actions/checkout@v4
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+      - uses: actions/setup-python@v5
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+        run: pip install -r requirements.txt
+      - name: Save the snapshot
+        if: env.SEV_STOCKS_DATABASE_URL != ''
+        run: python -m stocks.daily snapshot

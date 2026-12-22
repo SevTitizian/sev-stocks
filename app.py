@@ -71,13 +71,15 @@ def summary(view: pd.DataFrame) -> list[tuple[str, str, float | None, str]]:
     ]
 
 
-def header(view: pd.DataFrame, dark: bool) -> None:
+def header(view: pd.DataFrame, dark: bool, saved: pd.Timestamp | None = None) -> None:
     """The name on the left, whether the market is open on the right, and a thin
-    strip of today's numbers underneath."""
+    strip of today's numbers underneath. `saved` is when the prices were
+    saved, if they're a snapshot rather than live."""
     colors = palette(dark)
     now = pd.Timestamp.now(tz="UTC")
     status = market_status(now)
-    updated = f"{ny_now():%I:%M %p} ET".lstrip("0")
+    when, words = (saved, "prices from") if saved is not None else (ny_now(), "updated")
+    updated = f"{words} {when:%I:%M %p} ET".replace(" 0", " ")
     soon = market_hours.countdown(now)       # says when an early close is, so the status needn't
     status = status.replace(" · closes 1 PM", "")
     cells = "".join(
@@ -89,7 +91,7 @@ def header(view: pd.DataFrame, dark: bool) -> None:
 <div class="sev-head">
   <div class="sev-name">Sev Stocks<span>the 50 biggest S&amp;P 500 companies</span></div>
   <div class="sev-clock"><i class="{'open' if status.startswith('Market open') else 'closed'}"></i>
-    {status} · {soon} · updated {updated}</div>
+    {status} · {soon} · {updated}</div>
 </div>
 <div class="sev-strip">{cells}</div>""")
 
@@ -131,7 +133,8 @@ def dashboard():
         except Exception as e:
             st.error(f"Couldn't load market data. {e}")
             return
-    if warning:
+    saved = getattr(warning, "when", None)        # a snapshot: expected online, so said quietly, below
+    if warning and saved is None:
         st.warning(warning)
     chosen = {"Top 50": data[data["Top 50"]], "Watchlist": data[data["Watchlist"]]}.get(showing, data)
     # Sectors the filter doesn't list (funds, or Yahoo's "Other") always show
@@ -150,7 +153,11 @@ def dashboard():
         except OSError:
             pass                    # the record can't be read right now: estimates unscaled
     market = market_data.Market(data, hist, scale)
-    header(view, dark)
+    header(view, dark, saved)
+    if saved is not None:
+        st.caption(warning, help="Yahoo Finance refuses requests from many cloud servers. A GitHub "
+                   "Action, which Yahoo does answer, saves the prices, headlines and report dates "
+                   "to the database, and this page shows the latest.")
 
     # on_change="rerun" lets a tab tell whether it's open, so the news tabs do
     # their work (and spend money on Claude) only while someone is looking

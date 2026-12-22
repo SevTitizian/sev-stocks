@@ -30,6 +30,9 @@ estimates against what the stocks actually did.
   market. Once 20 are checked, the app can rescale future estimates, with a
   separate scale for each kind of news that is pulled toward the overall scale
   when there's little data for that kind.
+- **Works where its data source doesn't.** Yahoo Finance blocks the cloud
+  host, so a scheduled GitHub Action, which Yahoo does answer, saves a market
+  snapshot to Postgres every 15 minutes, and the hosted app falls back to it.
 - **A record that grows on its own.** A GitHub Action reads the news after
   every weekday's close and checks old estimates, so the record keeps growing
   while nobody has the app open. Locally the record is a JSON file; deployed, it
@@ -45,7 +48,7 @@ estimates against what the stocks actually did.
 - **A real market calendar.** NYSE hours, holidays (with their weekend rules)
   and 1 PM early closes, used for the market status, the countdown to the next
   open or close, and for scoring estimates.
-- **Tested end to end.** 363 tests with 97% line coverage run offline in about
+- **Tested end to end.** 369 tests with 97% line coverage run offline in about
   15 seconds against a made-up market and a fake Claude client, including every
   tab rendered through Streamlit's AppTest. The track record tests run on both
   the JSON file and a real Postgres, including two copies saving the same story
@@ -73,7 +76,8 @@ flowchart LR
         ST[(storage:<br>data/ folder)]
         DB[(Postgres<br>on Neon)]
     end
-    GA[GitHub Action<br>every weekday] --> DJ[daily job]
+    GA[GitHub Actions:<br>daily job,<br>snapshot every 15 min] --> DJ[stocks/daily]
+    DJ -->|snapshot| DB
     subgraph tabs["tabs/ (one file per tab)"]
         T[Rankings, Sector map,<br>Stock detail, News impact,<br>Why it's moving, Earnings,<br>Track record]
     end
@@ -91,6 +95,7 @@ flowchart LR
     RD <--> ST
     TR <--> ST
     TR <-.->|when deployed| DB
+    DB -.->|when Yahoo refuses| MD
     DJ --> RD
     DJ --> TR
 ```
@@ -120,9 +125,11 @@ The app runs on [Streamlit Community Cloud](https://share.streamlit.io) for free
 
 1. Sign in there with GitHub and choose **Create app**.
 2. Pick this repository, the `main` branch and `app.py`. Under **Advanced
-   settings**, choose Python 3.12 and add this secret:
+   settings**, choose Python 3.12 and add these secrets (the database is the
+   next section's):
 
        SEV_STOCKS_DEMO = "1"
+       SEV_STOCKS_DATABASE_URL = "postgresql://..."
 
 3. Press **Deploy**.
 
@@ -152,6 +159,24 @@ database. To move a record you've built on your own computer into the database:
     SEV_STOCKS_DATABASE_URL="postgresql://..." .venv/bin/python -m stocks.daily import data/news_log.json
 
 It skips estimates the database already has.
+
+### When Yahoo won't answer the server
+
+Yahoo Finance refuses requests from many cloud servers, Streamlit Community
+Cloud's among them, while it answers GitHub's. So
+`.github/workflows/snapshot.yml` runs `python -m stocks.daily snapshot` every
+15 minutes while the market is open. It saves the top 50's quotes, a year of
+daily closes, each stock's headlines and its report dates to the database
+(about half a megabyte, replaced each time). When Yahoo refuses the app, the
+app shows the latest snapshot instead, with a note saying how old it is, and
+doesn't ask Yahoo again for five minutes, so visitors don't wait on it. Every
+tab works from the snapshot except watchlist stocks outside the top 50, which
+it doesn't cover.
+
+The snapshot is only saved from Yahoo's own answers: if Yahoo refuses GitHub
+too, the job fails and the last snapshot stays as it was. GitHub turns off a
+public repository's scheduled jobs after 60 days without a commit, so
+`.github/workflows/keepalive.yml` switches them back on every week.
 
 ### The daily job
 
@@ -361,11 +386,13 @@ Git ignores the folder.
       track_record.py     saving estimates and checking them three trading days later,
                           in news_log.json or Postgres
       daily.py            the daily job: read the news and check old estimates, nobody looking
+      snapshot.py         prices and news saved by a scheduled job, for a server Yahoo won't answer
       storage.py          where files are saved, and the settings
     tests/                the tests (see below)
     data/                 what the app saves between runs
     docs/screenshots/     the pictures in this README
-    .github/workflows/    ci.yml: the linter and the tests on every push; daily.yml: the daily job
+    .github/workflows/    ci.yml: the linter and the tests on every push; daily.yml: the daily job;
+                          snapshot.yml: the market snapshot; keepalive.yml: keeps the schedules on
     run.sh                starts the app
     requirements.txt      what the app needs (requirements-dev.txt adds pytest and ruff)
     pyproject.toml        settings for pytest, coverage and ruff
@@ -382,14 +409,14 @@ After `./run.sh` has created the virtual environment:
 The tests run offline. A made-up market stands in for Wikipedia and Yahoo
 Finance (the S&P list, quotes, prices, headlines and earnings dates), and a
 fake client stands in for Claude, so they need no internet, no Claude account
-and no money. There are 363 of them and they take about 15 seconds. A run fails
+and no money. There are 369 of them and they take about 15 seconds. A run fails
 if it takes longer than 3 minutes, even when every test passes. GitHub Actions
 runs the linter and the tests on every push and pull request, a second time
 with the clock set to UTC+14, since the market's days are New York's whatever
 time zone the computer is in.
 
 The track record tests also run on Postgres when `TEST_DATABASE_URL` names a
-database they may empty; CI starts one for them. Without it, those 30 are
+database they may empty; CI starts one for them. Without it, those 35 are
 skipped:
 
     TEST_DATABASE_URL=postgresql://localhost/sevtest .venv/bin/pytest

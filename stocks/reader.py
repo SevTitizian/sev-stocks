@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from stocks import news
+from stocks import news, snapshot
 from stocks.claude_reader import CLAUDE_MODEL, ClaudeUnavailable, ReadError, read_with_claude
 from stocks.keyword_reader import read_with_keywords
 from stocks.news import Article, Reading
@@ -31,6 +31,22 @@ def read(articles: list[Article], stock: dict, client=None, model: str = CLAUDE_
     return read_with_keywords(articles, ticker, company, cap)
 
 
+def headlines(ticker: str) -> list[Article]:
+    """The stock's latest headlines from Yahoo, or from the snapshot (see
+    stocks/snapshot.py) when Yahoo won't answer this server."""
+    from stocks import market_data  # it uses Streamlit's cache, so only when needed
+
+    saved = snapshot.headlines(ticker) if snapshot.enabled() else None
+    if saved is not None and market_data.yahoo_down():
+        return saved
+    try:
+        return news.fetch_news(ticker)
+    except Exception:
+        if saved is not None:
+            return saved
+        raise
+
+
 def scan(stocks: list[dict], client=None, model: str = CLAUDE_MODEL, workers: int = 8):
     """Fetch and read the news for many stocks at once.
 
@@ -42,7 +58,7 @@ def scan(stocks: list[dict], client=None, model: str = CLAUDE_MODEL, workers: in
 
     def work(stock: dict):
         try:
-            articles = news.fetch_news(stock["Ticker"])
+            articles = headlines(stock["Ticker"])
         except Exception as e:
             return stock["Ticker"], [], Reading([], note=f"Couldn't load the news ({type(e).__name__}).")
         if client is not None and not stop_claude.is_set():

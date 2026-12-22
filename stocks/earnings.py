@@ -19,7 +19,7 @@ from datetime import time as clock
 import pandas as pd
 import yfinance as yf
 
-from stocks import storage
+from stocks import snapshot, storage
 from stocks.news import NEW_YORK
 
 KEEP_HOURS = 12        # report dates rarely change
@@ -58,10 +58,19 @@ def report_dates(tickers: list[str], workers: int = 8) -> dict[str, pd.DataFrame
         missing = [t for t in tickers if t not in _cache
                    or now - _cache[t][0] > (KEEP_HOURS * 3600 if _cache[t][1] else RETRY_MINUTES * 60)]
     if missing:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            for ticker, (ok, dates) in zip(missing, pool.map(_fetch, missing)):
-                with _lock:
-                    _cache[ticker] = (now, ok, dates)
+        from stocks import market_data  # it uses Streamlit's cache, so only when needed
+
+        if market_data.yahoo_down():        # don't wait on Yahoo; the snapshot's dates stand in below
+            found = [(False, pd.DataFrame())] * len(missing)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                found = list(pool.map(_fetch, missing))
+        saved = snapshot.report_dates() if not all(ok for ok, _ in found) else {}
+        for ticker, (ok, dates) in zip(missing, found):
+            if not ok and ticker in saved:
+                dates = saved[ticker]       # still not ok, so it's looked up again in 10 minutes
+            with _lock:
+                _cache[ticker] = (now, ok, dates)
         with _lock:
             try:                                     # only lookups that worked are worth keeping
                 storage.save_frames(SAVED, {t: (when, d) for t, (when, ok, d) in _cache.items() if ok})
