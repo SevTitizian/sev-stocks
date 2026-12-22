@@ -7,6 +7,8 @@ A live dashboard for the 50 largest S&P 500 companies that reads each stock's
 news, estimates how far that news could move the price, and then checks its own
 estimates against what the stocks actually did.
 
+**Live demo:** [sev-stocks.streamlit.app](https://sev-stocks.streamlit.app)
+
 ![Rankings](docs/screenshots/rankings.png)
 
 | News impact | Why it's moving |
